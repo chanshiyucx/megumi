@@ -19,3 +19,7 @@ _Avoid_: Book batch, author folder
 **Video**:
 A single MP4 file stored directly inside a video library. Video libraries do not contain nested content directories.
 _Avoid_: Video folder, episode directory
+
+**Same File**:
+A source file matches its recorded state when size, mtime and inode are all equal; inode is skipped after the library moves to another volume. Every build cache check uses this one rule, and a thumbnail follows its source file across renames by inode.
+_Avoid_: Unchanged file, signature match

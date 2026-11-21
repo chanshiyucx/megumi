@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Cursor, Write};
 use std::os::raw::c_int;
@@ -25,6 +25,7 @@ const COMIC_MANIFEST_DIR: &str = "manifests";
 const TAGS_FILE: &str = ".megumi/tags.json";
 const TAG_PATCHES_FILE: &str = ".megumi/tag-patches.json";
 const BUILD_LOCK_FILE: &str = ".megumi/build.lock";
+const THUMBNAIL_STAGING_DIR: &str = ".megumi/thumbnail-staging";
 const THUMBNAIL_DIR: &str = "thumbnail";
 const BOOK_IMAGES_DIR: &str = "images";
 const SCHEMA_VERSION: u32 = 6;
@@ -226,14 +227,53 @@ struct BuildState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FileState {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    inode: Option<u64>,
+    inode: u64,
     size: u64,
     mtime_ms: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     width: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     height: Option<u32>,
+}
+
+impl FileState {
+    fn from_metadata(metadata: &fs::Metadata) -> Result<Self> {
+        Ok(Self {
+            inode: metadata.ino(),
+            size: metadata.len(),
+            mtime_ms: modified_ms(metadata)?,
+            width: None,
+            height: None,
+        })
+    }
+
+    fn read(path: &Path) -> Result<Self> {
+        let metadata = path
+            .metadata()
+            .with_context(|| format!("read metadata: {}", path.display()))?;
+        Self::from_metadata(&metadata)
+    }
+
+    /// The single rule for "this state was recorded from exactly this file": same size,
+    /// same mtime and, while inode numbers are comparable, the same inode. Inode numbers stop
+    /// being comparable once the library is moved to another volume.
+    fn same_file(&self, current: &FileState, inode_trusted: bool) -> bool {
+        self.size == current.size
+            && self.mtime_ms == current.mtime_ms
+            && (!inode_trusted || self.inode == current.inode)
+    }
+
+    fn dimensions(&self) -> Option<(u32, u32)> {
+        Some((self.width?, self.height?))
+    }
+
+    fn with_dimensions(self, (width, height): (u32, u32)) -> Self {
+        Self {
+            width: Some(width),
+            height: Some(height),
+            ..self
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -358,6 +398,36 @@ struct BuildContext {
     loaded_remote_tags: Option<RemoteTags>,
     remote_tags: Option<RemoteTags>,
     recovery_image_mtimes: BTreeMap<String, u64>,
+    /// False after the library moved to another volume, where inode numbers are meaningless.
+    inode_trusted: bool,
+    /// Source files of the scheduled content units, read once before any unit is built.
+    current_files: BTreeMap<String, FileState>,
+    /// Thumbnails of renamed or moved source files, set aside before any unit is built.
+    moved_thumbnails: BTreeMap<String, MovedThumbnail>,
+}
+
+#[derive(Debug)]
+struct MovedThumbnail {
+    staged: PathBuf,
+    dimensions: (u32, u32),
+}
+
+impl BuildContext {
+    fn current_file(&self, rel: &str, path: &Path) -> Result<FileState> {
+        match self.current_files.get(rel) {
+            Some(state) => Ok(state.clone()),
+            None => FileState::read(path),
+        }
+    }
+
+    /// Moves the thumbnail a renamed source file had under its previous path into place.
+    fn reuse_moved_thumbnail(&self, rel: &str, dest: &Path) -> Option<(u32, u32)> {
+        let moved = self.moved_thumbnails.get(rel)?;
+        let parent = dest.parent()?;
+        fs::create_dir_all(parent).ok()?;
+        fs::rename(&moved.staged, dest).ok()?;
+        Some(moved.dimensions)
+    }
 }
 
 fn main() -> Result<()> {
@@ -432,7 +502,15 @@ fn build(args: BuildArgs) -> Result<()> {
     log_phase_elapsed("state index load", phase_started);
 
     let phase_started = Instant::now();
-    let discovery = discover_units(&source, &cached_units, &dirty_units, full_scan)?;
+    let inode_trusted = !volume_changed;
+    let discovery = discover_units(
+        &source,
+        &cached_units,
+        &previous_state.files,
+        &dirty_units,
+        full_scan,
+        inode_trusted,
+    )?;
     for removed in &discovery.removed_units {
         database.remove_unit(removed)?;
     }
@@ -474,11 +552,14 @@ fn build(args: BuildArgs) -> Result<()> {
         loaded_remote_tags: remote_tags.clone(),
         remote_tags,
         recovery_image_mtimes,
+        inode_trusted,
+        current_files: BTreeMap::new(),
+        moved_thumbnails: BTreeMap::new(),
     };
     log_phase_elapsed("build state load", phase_started);
 
     let phase_started = Instant::now();
-    reconcile_image_tag_targets(&mut ctx, !volume_changed)?;
+    reconcile_image_tag_targets(&mut ctx)?;
     sync_cached_tag_changes(&ctx, &cached_units)?;
     log_phase_elapsed("tag sync", phase_started);
 
@@ -493,6 +574,19 @@ fn build(args: BuildArgs) -> Result<()> {
     {
         ensure_video_tools()?;
     }
+
+    let phase_started = Instant::now();
+    ctx.current_files = read_scheduled_source_files(&ctx.source, &discovery.work, &thumbnail_pool);
+    let _thumbnail_staging = ThumbnailStaging::create(&ctx.output)?;
+    ctx.moved_thumbnails = stage_moved_thumbnails(&ctx)?;
+    if !ctx.moved_thumbnails.is_empty() {
+        eprintln!(
+            "set aside {} thumbnail(s) of renamed source files",
+            ctx.moved_thumbnails.len()
+        );
+    }
+    log_phase_elapsed("source snapshot", phase_started);
+
     let phase_started = Instant::now();
     let mut errors = Vec::new();
     let mut skipped_videos = Vec::new();
@@ -804,8 +898,10 @@ impl UnitWork {
 fn discover_units(
     source: &Path,
     cached: &BTreeMap<String, state::CachedUnit>,
+    previous_files: &BTreeMap<String, FileState>,
     dirty: &BTreeSet<String>,
     full_scan: bool,
+    inode_trusted: bool,
 ) -> Result<UnitDiscovery> {
     let root = inspect_directory(source)?;
     if !root.images.is_empty() || !root.books.is_empty() || !root.videos.is_empty() {
@@ -837,8 +933,8 @@ fn discover_units(
                 let cached_unit = cached.get(&key);
                 let should_scan = full_scan
                     || dirty.contains(&key)
-                    || cached_unit.is_none()
-                    || !cached_video_matches_source(&video_path, cached_unit.unwrap());
+                    || cached_unit.is_none_or(|unit| unit.kind != state::UnitKind::Video)
+                    || !source_file_unchanged(previous_files, &key, &video_path, inode_trusted);
                 if should_scan {
                     work.push(UnitWork::Video {
                         library_key: library_key.clone(),
@@ -868,8 +964,13 @@ fn discover_units(
             let mut should_scan = full_scan || dirty.contains(&key) || cached_kind.is_none();
             if !should_scan && cached_kind == Some(state::UnitKind::Author) {
                 let current = inspect_directory(&unit_dir)?;
-                should_scan =
-                    !cached_author_matches_source(source, &current, cached_unit.unwrap())?;
+                should_scan = !cached_author_matches_source(
+                    source,
+                    &current,
+                    cached_unit.unwrap(),
+                    previous_files,
+                    inode_trusted,
+                )?;
                 contents = Some(current);
             }
             let kind = if should_scan {
@@ -965,6 +1066,8 @@ fn cached_author_matches_source(
     source: &Path,
     contents: &DirectoryContents,
     cached: &state::CachedUnit,
+    previous_files: &BTreeMap<String, FileState>,
+    inode_trusted: bool,
 ) -> Result<bool> {
     if contents
         .directories
@@ -981,33 +1084,121 @@ fn cached_author_matches_source(
     if contents.books.len() != author.books.len() {
         return Ok(false);
     }
-
-    let cached_books = author
-        .books
-        .iter()
-        .map(|book| (book.key.as_str(), book.mtime_ms))
-        .collect::<BTreeMap<_, _>>();
     for path in &contents.books {
         let key = relative_key(source, path)?;
-        let mtime_ms = modified_ms(&path.metadata()?)?;
-        if cached_books.get(key.as_str()) != Some(&mtime_ms) {
+        if !source_file_unchanged(previous_files, &key, path, inode_trusted) {
             return Ok(false);
         }
     }
     Ok(true)
 }
 
-fn cached_video_matches_source(path: &Path, cached: &state::CachedUnit) -> bool {
-    if cached.kind != state::UnitKind::Video {
-        return false;
-    }
-    let Some(video) = &cached.video else {
-        return false;
-    };
-    path.metadata().is_ok_and(|metadata| {
-        video.size == metadata.len()
-            && modified_ms(&metadata).is_ok_and(|mtime_ms| video.mtime_ms == mtime_ms)
+fn source_file_unchanged(
+    previous_files: &BTreeMap<String, FileState>,
+    key: &str,
+    path: &Path,
+    inode_trusted: bool,
+) -> bool {
+    previous_files.get(key).is_some_and(|previous| {
+        FileState::read(path).is_ok_and(|current| previous.same_file(&current, inode_trusted))
     })
+}
+
+/// Reads every source file of the scheduled content units in parallel, so later steps can
+/// compare them with the previous build without reading their metadata again. Files that
+/// cannot be read are left out; building their unit reads them again and reports the error.
+fn read_scheduled_source_files(
+    source: &Path,
+    work: &[UnitWork],
+    pool: &rayon::ThreadPool,
+) -> BTreeMap<String, FileState> {
+    let mut paths = Vec::new();
+    for unit in work {
+        match unit {
+            UnitWork::Comic { image_paths, .. } => paths.extend(image_paths.iter()),
+            UnitWork::Author { scan, .. } => paths.extend(scan.book_paths.iter()),
+            UnitWork::Video { scan, .. } => paths.push(&scan.path),
+        }
+    }
+    pool.install(|| {
+        paths
+            .par_iter()
+            .filter_map(|path| {
+                Some((
+                    relative_key(source, path).ok()?,
+                    FileState::read(path).ok()?,
+                ))
+            })
+            .collect()
+    })
+}
+
+/// Holds hard links to thumbnails of renamed source files for the length of one build.
+struct ThumbnailStaging(PathBuf);
+
+impl ThumbnailStaging {
+    fn create(output: &Path) -> Result<Self> {
+        let path = output.join(THUMBNAIL_STAGING_DIR);
+        match fs::remove_dir_all(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("clear thumbnail staging: {}", path.display()));
+            }
+        }
+        fs::create_dir_all(&path)
+            .with_context(|| format!("create thumbnail staging: {}", path.display()))?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for ThumbnailStaging {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Finds scheduled source files that the previous build recorded under another path (a
+/// rename, or a move between comics) and hard-links their old thumbnails aside. Staging all
+/// of them before any unit is built keeps a thumbnail from being overwritten before it is
+/// reused, for example when every page of a comic shifts down by some positions.
+fn stage_moved_thumbnails(ctx: &BuildContext) -> Result<BTreeMap<String, MovedThumbnail>> {
+    let mut moved = BTreeMap::new();
+    if !ctx.inode_trusted {
+        return Ok(moved);
+    }
+    let mut previous_by_inode: HashMap<u64, Option<(&str, &FileState)>> = HashMap::new();
+    for (path, state) in &ctx.previous_state.files {
+        if has_thumbnail(path) {
+            previous_by_inode
+                .entry(state.inode)
+                .and_modify(|entry| *entry = None)
+                .or_insert(Some((path, state)));
+        }
+    }
+
+    let staging = ctx.output.join(THUMBNAIL_STAGING_DIR);
+    for (rel, current) in &ctx.current_files {
+        if !has_thumbnail(rel) {
+            continue;
+        }
+        let Some(Some((previous_path, previous))) = previous_by_inode.get(&current.inode) else {
+            continue;
+        };
+        if *previous_path == rel.as_str() || !previous.same_file(current, true) {
+            continue;
+        }
+        let Some(dimensions) = previous.dimensions() else {
+            continue;
+        };
+        let thumbnail = ctx.output.join(thumbnail_key_for(previous_path));
+        let staged = staging.join(format!("{}.webp", current.inode));
+        if fs::hard_link(&thumbnail, &staged).is_ok() {
+            moved.insert(rel.clone(), MovedThumbnail { staged, dimensions });
+        }
+    }
+    Ok(moved)
 }
 
 fn build_comic_unit(
@@ -1109,39 +1300,28 @@ fn build_video_unit(
     eprintln!("video [{unit_key}] start");
     remove_unit_from_memory_state(&mut ctx.next_state, &unit_key);
 
-    let metadata = scan
-        .path
-        .metadata()
-        .with_context(|| format!("read video metadata: {}", scan.path.display()))?;
-    let size = metadata.len();
-    let mtime_ms = modified_ms(&metadata)?;
-    let inode = metadata.ino();
+    let current = ctx.current_file(&unit_key, &scan.path)?;
+    let (size, mtime_ms) = (current.size, current.mtime_ms);
     let previous = ctx.previous_state.files.get(&unit_key);
     sync_video_tags(ctx, &scan.path, &scan.title, previous.is_none())?;
 
     let cover_key = thumbnail_key_for(&unit_key);
     let cover_path = ctx.output.join(&cover_key);
-    let unchanged = previous.is_some_and(|state| {
-        state.size == size
-            && state.mtime_ms == mtime_ms
-            && state.inode.is_none_or(|previous| previous == inode)
-            && state.width.is_some()
-            && state.height.is_some()
-    });
+    let reused_dimensions = previous
+        .filter(|state| state.same_file(&current, ctx.inode_trusted))
+        .and_then(FileState::dimensions)
+        .filter(|_| cover_path.is_file())
+        .or_else(|| ctx.reuse_moved_thumbnail(&unit_key, &cover_path));
 
-    let (width, height, duration_ms, thumbnail_built) = if unchanged && cover_path.is_file() {
-        let probe = probe_video(&scan.path)?;
-        (
-            previous.and_then(|state| state.width).unwrap_or(probe.0),
-            previous.and_then(|state| state.height).unwrap_or(probe.1),
-            probe.2,
-            false,
-        )
-    } else {
-        let probe = probe_video(&scan.path)?;
-        generate_video_thumbnail(&scan.path, &cover_path, probe.2)?;
-        (probe.0, probe.1, probe.2, true)
-    };
+    let (width, height, duration_ms, thumbnail_built) =
+        if let Some((width, height)) = reused_dimensions {
+            let (_, _, duration_ms) = probe_video(&scan.path)?;
+            (width, height, duration_ms, false)
+        } else {
+            let probe = probe_video(&scan.path)?;
+            generate_video_thumbnail(&scan.path, &cover_path, probe.2)?;
+            (probe.0, probe.1, probe.2, true)
+        };
     ctx.progress.record_processed(thumbnail_built);
 
     let video = VideoManifest {
@@ -1154,16 +1334,9 @@ fn build_video_unit(
         height,
         duration_ms,
     };
-    ctx.next_state.files.insert(
-        unit_key.clone(),
-        FileState {
-            inode: Some(inode),
-            size,
-            mtime_ms,
-            width: Some(width),
-            height: Some(height),
-        },
-    );
+    ctx.next_state
+        .files
+        .insert(unit_key.clone(), current.with_dimensions((width, height)));
     let files = unit_files(&ctx.next_state, &unit_key);
     database.save_video(state::VideoCommit {
         unit: state::UnitIdentity {
@@ -1538,48 +1711,29 @@ fn desired_local_tags(tags: Option<&FileTags>) -> FileTags {
 }
 
 #[cfg(target_os = "macos")]
-fn reconcile_image_tag_targets(ctx: &mut BuildContext, match_inode: bool) -> Result<()> {
+fn reconcile_image_tag_targets(ctx: &mut BuildContext) -> Result<()> {
     let Some(tags) = ctx.remote_tags.as_mut() else {
         return Ok(());
     };
-    let current_identities = if match_inode {
-        Some(current_image_identities(&ctx.source, tags.images.keys())?)
+    // A tag follows the file it was put on, so it is matched by inode alone: editing a
+    // tagged image in place keeps its tag.
+    let current_by_inode = if ctx.inode_trusted {
+        Some(current_image_inodes(&ctx.source, tags.images.keys())?)
     } else {
         None
     };
     let mut reconciled = BTreeMap::new();
 
     for (old_key, file_tags) in &tags.images {
-        let current_path = ctx.source.join(old_key);
-        let current_metadata = current_path.metadata().ok().filter(|metadata| {
-            metadata.is_file() && has_extension(Path::new(old_key), IMAGE_EXTENSIONS)
-        });
-        let still_exists = current_metadata.is_some();
-        let target_key = if let Some(current) = current_identities.as_ref() {
-            match ctx.previous_state.files.get(old_key) {
-                Some(state) => match state.inode {
-                    Some(inode) => current.by_inode.get(&inode).cloned(),
-                    None => {
-                        let same_file_at_same_path =
-                            current_metadata.as_ref().is_some_and(|metadata| {
-                                metadata.len() == state.size
-                                    && modified_ms(metadata)
-                                        .is_ok_and(|mtime_ms| mtime_ms == state.mtime_ms)
-                            });
-                        if same_file_at_same_path {
-                            Some(old_key.clone())
-                        } else {
-                            current
-                                .by_signature
-                                .get(&(state.size, state.mtime_ms))
-                                .and_then(Clone::clone)
-                        }
-                    }
-                },
-                None => still_exists.then(|| old_key.clone()),
-            }
-        } else {
-            still_exists.then(|| old_key.clone())
+        let still_exists = ctx
+            .source
+            .join(old_key)
+            .metadata()
+            .is_ok_and(|metadata| metadata.is_file())
+            && has_extension(Path::new(old_key), IMAGE_EXTENSIONS);
+        let target_key = match (&current_by_inode, ctx.previous_state.files.get(old_key)) {
+            (Some(current_by_inode), Some(state)) => current_by_inode.get(&state.inode).cloned(),
+            _ => still_exists.then(|| old_key.clone()),
         };
 
         if let Some(target_key) = target_key {
@@ -1591,23 +1745,17 @@ fn reconcile_image_tag_targets(ctx: &mut BuildContext, match_inode: bool) -> Res
     Ok(())
 }
 
+/// Maps the inode of every image beside a tagged image to its current source key.
 #[cfg(target_os = "macos")]
-struct CurrentImageIdentities {
-    by_inode: BTreeMap<u64, String>,
-    by_signature: BTreeMap<(u64, u64), Option<String>>,
-}
-
-#[cfg(target_os = "macos")]
-fn current_image_identities<'a>(
+fn current_image_inodes<'a>(
     source: &Path,
     tagged_keys: impl Iterator<Item = &'a String>,
-) -> Result<CurrentImageIdentities> {
+) -> Result<BTreeMap<u64, String>> {
     let parents = tagged_keys
         .filter_map(|key| Path::new(key).parent())
         .map(Path::to_path_buf)
         .collect::<BTreeSet<_>>();
     let mut by_inode = BTreeMap::new();
-    let mut by_signature = BTreeMap::new();
 
     for parent in parents {
         let directory = source.join(&parent);
@@ -1626,24 +1774,10 @@ fn current_image_identities<'a>(
             if !entry.file_type()?.is_file() || !has_extension(&path, IMAGE_EXTENSIONS) {
                 continue;
             }
-            let metadata = entry.metadata()?;
-            let key = relative_key(source, &path)?;
-            by_inode.insert(metadata.ino(), key.clone());
-            let signature = (metadata.len(), modified_ms(&metadata)?);
-            match by_signature.entry(signature) {
-                std::collections::btree_map::Entry::Vacant(entry) => {
-                    entry.insert(Some(key));
-                }
-                std::collections::btree_map::Entry::Occupied(mut entry) => {
-                    entry.insert(None);
-                }
-            }
+            by_inode.insert(entry.metadata()?.ino(), relative_key(source, &path)?);
         }
     }
-    Ok(CurrentImageIdentities {
-        by_inode,
-        by_signature,
-    })
+    Ok(by_inode)
 }
 
 #[cfg(target_os = "macos")]
@@ -1774,7 +1908,7 @@ fn write_pending_tag_patches(source: &Path, new_patches: Vec<PendingTagPatch>) -
 }
 
 #[cfg(not(target_os = "macos"))]
-fn reconcile_image_tag_targets(_ctx: &mut BuildContext, _match_inode: bool) -> Result<()> {
+fn reconcile_image_tag_targets(_ctx: &mut BuildContext) -> Result<()> {
     Ok(())
 }
 
@@ -1935,25 +2069,18 @@ fn process_image(
     worker: &mut ThumbnailWorker,
 ) -> Result<ProcessedImage> {
     let rel = relative_key(&ctx.source, source_path)?;
-    let metadata = source_path
-        .metadata()
-        .with_context(|| format!("read metadata: {}", source_path.display()))?;
-    let size = metadata.len();
-    let mtime_ms = modified_ms(&metadata)?;
-    let inode = metadata.ino();
+    let current = ctx.current_file(&rel, source_path)?;
+    let mtime_ms = current.mtime_ms;
     let key = rel.clone();
     let thumbnail_key = thumbnail_key_for(&rel);
     let output_thumb = ctx.output.join(&thumbnail_key);
 
     let previous = ctx.previous_state.files.get(&rel);
     sync_image_tags(ctx, source_path, &rel, previous.is_none())?;
-    let unchanged = previous.is_some_and(|state| {
-        state.size == size
-            && state.mtime_ms == mtime_ms
-            && state.inode.is_none_or(|previous| previous == inode)
-            && state.width.is_some()
-            && state.height.is_some()
-    });
+    let unchanged_dimensions = previous
+        .filter(|state| state.same_file(&current, ctx.inode_trusted))
+        .and_then(FileState::dimensions)
+        .filter(|_| output_thumb.is_file());
 
     let recoverable_thumbnail = previous.is_none()
         && output_thumb.is_file()
@@ -1967,9 +2094,10 @@ fn process_image(
             .ok()
             .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
             .is_some_and(|modified| modified.as_millis() >= u128::from(mtime_ms));
-    let (width, height, thumbnail_built) = if unchanged && output_thumb.is_file() {
-        let state = previous.expect("checked above");
-        (state.width.unwrap_or(0), state.height.unwrap_or(0), false)
+    let (width, height, thumbnail_built) = if let Some((width, height)) = unchanged_dimensions {
+        (width, height, false)
+    } else if let Some((width, height)) = ctx.reuse_moved_thumbnail(&rel, &output_thumb) {
+        (width, height, false)
     } else if recoverable_thumbnail {
         let (width, height) = read_image_dimensions(source_path)?;
         (width, height, false)
@@ -1994,13 +2122,7 @@ fn process_image(
             mtime_ms,
         },
         state_key: rel,
-        state: FileState {
-            inode: Some(inode),
-            size,
-            mtime_ms,
-            width: Some(width),
-            height: Some(height),
-        },
+        state: current.with_dimensions((width, height)),
     })
 }
 
@@ -2042,25 +2164,15 @@ fn process_book(ctx: &mut BuildContext, source_path: &Path) -> Result<BookManife
     let rel = relative_key(&ctx.source, source_path)?;
     let book_key = strip_extension(&rel);
     eprintln!("book [{book_key}] start");
-    let metadata = source_path
-        .metadata()
-        .with_context(|| format!("read metadata: {}", source_path.display()))?;
-    let size = metadata.len();
-    let mtime_ms = modified_ms(&metadata)?;
+    let current = ctx.current_file(&rel, source_path)?;
+    let mtime_ms = current.mtime_ms;
     let key = rel.clone();
     let detail_key = detail_manifest_key_for(&strip_extension(&rel));
-    let file_state = FileState {
-        inode: Some(metadata.ino()),
-        size,
-        mtime_ms,
-        width: None,
-        height: None,
-    };
     let previous = ctx.previous_state.files.get(&rel);
     let detail_unchanged = previous
-        .is_some_and(|state| state.size == size && state.mtime_ms == mtime_ms)
+        .is_some_and(|state| state.same_file(&current, ctx.inode_trusted))
         && ctx.output.join(&detail_key).is_file();
-    ctx.next_state.files.insert(rel.clone(), file_state);
+    ctx.next_state.files.insert(rel.clone(), current);
 
     let title = book_title(source_path);
     sync_book_tags(ctx, source_path, &title, previous.is_none())?;
@@ -2450,10 +2562,7 @@ fn cleanup_orphaned_outputs(ctx: &BuildContext) -> Result<()> {
         .next_state
         .files
         .keys()
-        .filter(|source_key| {
-            has_extension(Path::new(source_key), IMAGE_EXTENSIONS)
-                || has_extension(Path::new(source_key), VIDEO_EXTENSIONS)
-        })
+        .filter(|source_key| has_thumbnail(source_key))
         .map(|source_key| thumbnail_key_for(source_key))
         .collect();
     for key in managed_files(&ctx.output, THUMBNAIL_DIR)? {
@@ -2572,6 +2681,12 @@ fn has_extension(path: &Path, extensions: &[&str]) -> bool {
                 .iter()
                 .any(|candidate| candidate.eq_ignore_ascii_case(ext))
         })
+}
+
+/// Whether the build generates a thumbnail for this source file.
+fn has_thumbnail(source_key: &str) -> bool {
+    let path = Path::new(source_key);
+    has_extension(path, IMAGE_EXTENSIONS) || has_extension(path, VIDEO_EXTENSIONS)
 }
 
 fn is_ignored_entry(path: &Path) -> bool {
@@ -2751,7 +2866,15 @@ mod tests {
         fs::create_dir_all(video.parent().unwrap()).unwrap();
         fs::write(&video, b"not needed during discovery").unwrap();
 
-        let discovery = discover_units(&temp.0, &BTreeMap::new(), &BTreeSet::new(), true).unwrap();
+        let discovery = discover_units(
+            &temp.0,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+            true,
+            true,
+        )
+        .unwrap();
 
         assert_eq!(discovery.work.len(), 1);
         assert_eq!(discovery.work[0].key(), "Videos/Clip.MP4");
@@ -2765,7 +2888,14 @@ mod tests {
         fs::write(temp.0.join("Mixed/Clip.mp4"), b"video").unwrap();
         write_test_image(&temp.0.join("Mixed/Comic/001.jpg"), [1, 2, 3]);
 
-        let result = discover_units(&temp.0, &BTreeMap::new(), &BTreeSet::new(), true);
+        let result = discover_units(
+            &temp.0,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &BTreeSet::new(),
+            true,
+            true,
+        );
         assert!(result.is_err());
         let error = result.err().unwrap().to_string();
 
@@ -3383,6 +3513,119 @@ mod tests {
         );
         assert!(!source.join("thumbnail/Comics/One/003.webp").exists());
         assert!(source.join("thumbnail/Comics/One/004.webp").is_file());
+    }
+
+    #[test]
+    fn renamed_pages_reuse_their_previous_thumbnails() {
+        let temp = TestDir::new();
+        let source = &temp.0;
+        let page = |index: usize| source.join(format!("Comics/One/{index:03}.png"));
+        let thumbnail = |index: usize| source.join(format!("thumbnail/Comics/One/{index:03}.webp"));
+        for index in 1..=5 {
+            write_test_image(&page(index), [index as u8 * 40, 0, 0]);
+        }
+        build_test_library(source);
+        let first_mtime = thumbnail(1).metadata().unwrap().modified().unwrap();
+        let shifted = (3..=5)
+            .map(|index| {
+                let metadata = thumbnail(index).metadata().unwrap();
+                (metadata.ino(), fs::read(thumbnail(index)).unwrap())
+            })
+            .collect::<Vec<_>>();
+
+        // Delete page 2 and shift pages 3-5 down to 2-4.
+        fs::remove_file(page(2)).unwrap();
+        for index in 3..=5 {
+            fs::rename(page(index), page(index - 1)).unwrap();
+        }
+        build_test_library(source);
+
+        for (offset, (inode, bytes)) in shifted.into_iter().enumerate() {
+            let moved = thumbnail(offset + 2);
+            assert_eq!(moved.metadata().unwrap().ino(), inode);
+            assert_eq!(fs::read(moved).unwrap(), bytes);
+        }
+        assert_eq!(
+            thumbnail(1).metadata().unwrap().modified().unwrap(),
+            first_mtime
+        );
+        assert!(!thumbnail(5).exists());
+        assert!(!source.join(THUMBNAIL_STAGING_DIR).exists());
+
+        let detail: serde_json::Value =
+            serde_json::from_slice(&fs::read(source.join("manifests/Comics/One.json")).unwrap())
+                .unwrap();
+        let pages = detail["pages"].as_array().unwrap();
+        assert_eq!(pages.len(), 4);
+        assert_eq!(pages[1]["key"], "Comics/One/002.png");
+        assert_eq!(pages[1]["width"], 20);
+        assert_eq!(pages[1]["height"], 30);
+    }
+
+    #[test]
+    fn renamed_comic_directory_reuses_its_thumbnails() {
+        let temp = TestDir::new();
+        let source = &temp.0;
+        write_test_image(&source.join("Comics/One/001.png"), [255, 0, 0]);
+        build_test_library(source);
+        let inode = source
+            .join("thumbnail/Comics/One/001.webp")
+            .metadata()
+            .unwrap()
+            .ino();
+
+        fs::rename(source.join("Comics/One"), source.join("Comics/Two")).unwrap();
+        build_test_library(source);
+
+        assert!(!source.join("thumbnail/Comics/One").exists());
+        assert_eq!(
+            source
+                .join("thumbnail/Comics/Two/001.webp")
+                .metadata()
+                .unwrap()
+                .ino(),
+            inode
+        );
+    }
+
+    #[test]
+    fn replaced_file_with_same_size_and_mtime_is_reused_only_after_a_volume_change() {
+        let temp = TestDir::new();
+        let source = &temp.0;
+        let page = source.join("Comics/One/001.png");
+        let thumbnail = source.join("thumbnail/Comics/One/001.webp");
+        write_test_image(&page, [255, 0, 0]);
+        build_test_library(source);
+
+        // Replace the page with a copy that keeps its size and mtime but has a new inode, as
+        // copying the library to another disk does.
+        let replace_with_copy = || {
+            let copy = page.with_extension("copy");
+            fs::copy(&page, &copy).unwrap();
+            let modified = page.metadata().unwrap().modified().unwrap();
+            File::options()
+                .write(true)
+                .open(&copy)
+                .unwrap()
+                .set_modified(modified)
+                .unwrap();
+            fs::rename(&copy, &page).unwrap();
+        };
+
+        replace_with_copy();
+        let mut database = state::StateDb::open(source).unwrap();
+        let device = database.volume_device().unwrap().unwrap();
+        database.set_volume_device(device + 1).unwrap();
+        drop(database);
+        let before = thumbnail.metadata().unwrap().ino();
+        build_test_library(source);
+        assert_eq!(thumbnail.metadata().unwrap().ino(), before);
+
+        thread::sleep(Duration::from_millis(20));
+        replace_with_copy();
+        fs::write(&thumbnail, b"stale").unwrap();
+        build_test_library(source);
+        assert_ne!(fs::read(&thumbnail).unwrap(), b"stale");
     }
 
     #[test]

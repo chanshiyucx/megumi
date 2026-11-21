@@ -13,7 +13,6 @@ use crate::{
 
 const DATABASE_FILE: &str = ".megumi/state.sqlite3";
 const SCHEMA_VERSION: i64 = 5;
-const PREVIOUS_SCHEMA_VERSION: i64 = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnitKind {
@@ -106,9 +105,7 @@ impl StateDb {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .context("read build state schema version")?;
-        if version == PREVIOUS_SCHEMA_VERSION {
-            migrate_schema_v4_to_v5(&connection)?;
-        } else if version != 0 && version != SCHEMA_VERSION {
+        if version != 0 && version != SCHEMA_VERSION {
             drop(connection);
             backup_database(&path)?;
             rebuilt = true;
@@ -220,7 +217,8 @@ impl StateDb {
     pub fn load_build_state(&self) -> Result<BuildState> {
         let mut files = BTreeMap::new();
         let mut statement = self.connection.prepare(
-            "SELECT path, inode, size, mtime_ms, width, height FROM files ORDER BY path",
+            "SELECT path, inode, size, mtime_ms, width, height FROM files
+             WHERE inode IS NOT NULL ORDER BY path",
         )?;
         let rows = statement.query_map([], |row| {
             Ok((
@@ -509,18 +507,6 @@ fn initialize_schema(connection: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn migrate_schema_v4_to_v5(connection: &Connection) -> Result<()> {
-    connection
-        .execute_batch(
-            "BEGIN;
-             ALTER TABLE files ADD COLUMN inode INTEGER;
-             PRAGMA user_version=5;
-             COMMIT;",
-        )
-        .context("migrate build state schema from version 4 to 5")?;
-    Ok(())
-}
-
 fn set_meta(transaction: &Transaction<'_>, key: &str, value: &str) -> Result<()> {
     transaction.execute(
         "INSERT INTO metadata(key, value) VALUES (?1, ?2)
@@ -614,7 +600,7 @@ mod tests {
         let files = [(
             "Comics/One/001.jpg".into(),
             FileState {
-                inode: Some(1),
+                inode: 1,
                 size: 10,
                 mtime_ms: 1,
                 width: Some(10),
@@ -660,7 +646,7 @@ mod tests {
         let files = [(
             "Comics/One/001.jpg".into(),
             FileState {
-                inode: Some(1),
+                inode: 1,
                 size: 10,
                 mtime_ms: 1,
                 width: Some(10),
@@ -709,7 +695,7 @@ mod tests {
         let files = [(
             video.key.clone(),
             FileState {
-                inode: Some(1),
+                inode: 1,
                 size: video.size,
                 mtime_ms: video.mtime_ms,
                 width: Some(video.width),

@@ -1,13 +1,13 @@
 import {
   useEffect,
-  useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
   type RefObject,
 } from 'react'
+import { useShortcuts } from '@/hooks/use-shortcuts'
 import { createComicProgress } from '@/lib/progress'
-import { SHORTCUTS, shouldIgnoreShortcut } from '@/lib/shortcuts'
+import { SHORTCUTS } from '@/lib/shortcuts'
 import { useLibraryStore } from '@/store/library'
 import { useProgressStore, watchProgress } from '@/store/progress'
 import { useTabsStore } from '@/store/tabs'
@@ -234,8 +234,7 @@ export function useComicReadingSession({
     stripRef.current?.step(e.code === SHORTCUTS.nextImage ? 1 : -1)
   }
 
-  const handleKeyDown = useEffectEvent((e: KeyboardEvent) => {
-    if (shouldIgnoreShortcut(e)) return
+  useShortcuts((e) => {
     if (!comic) return
 
     if (surface.kind === 'reader') {
@@ -286,13 +285,6 @@ export function useComicReadingSession({
         break
     }
   })
-
-  useEffect(() => {
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [])
 
   return {
     comic,

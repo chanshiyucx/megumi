@@ -1,13 +1,11 @@
-import { forwardRef, memo, useImperativeHandle } from 'react'
+import { memo, useImperativeHandle, type Ref } from 'react'
 import { useStarBurst } from '@/components/media-card/star-burst'
 import { usePressGestures, type Press } from '@/hooks/use-press-gestures'
 import { cn } from '@/lib/style'
-import type { FileTags, Image } from '@/types/library'
+import type { Image, ImageTagWriter } from '@/types/library'
 import { ScrollImage } from './comic-image'
-import {
-  useComicStrip,
-  type ComicStripOrientation,
-} from './hooks/use-comic-strip'
+import { useComicStrip } from './hooks/use-comic-strip'
+import type { ComicStripOrientation } from './lib/strip-layout'
 
 export interface ComicStripHandle {
   // Last reported page, or the jump target.
@@ -17,6 +15,7 @@ export interface ComicStripHandle {
 }
 
 interface ComicStripProps {
+  ref?: Ref<ComicStripHandle>
   comicId: string
   images: Image[]
   initialIndex?: number
@@ -25,7 +24,7 @@ interface ComicStripProps {
   onCurrentIndexChange?: (index: number) => void
   onHover?: (index: number | null) => void
   onOpen?: (index: number) => void
-  onTags: (id: string, imageKey: string, tags: FileTags) => Promise<void>
+  onTags: ImageTagWriter
 }
 
 interface StripPageProps {
@@ -38,7 +37,7 @@ interface StripPageProps {
   // In view: its image loads ahead of the pages preloaded around it.
   inView: boolean
   onHover?: (index: number | null) => void
-  onTags: (id: string, imageKey: string, tags: FileTags) => Promise<void>
+  onTags: ImageTagWriter
 }
 
 // Explicit memo: a range change rebuilds the list; on-screen pages shouldn't
@@ -81,115 +80,111 @@ const StripPage = memo(function StripPage({
   )
 })
 
-export const ComicStrip = forwardRef<ComicStripHandle, ComicStripProps>(
-  function ComicStrip(
-    {
-      comicId,
-      images,
-      initialIndex = 0,
-      orientation = 'horizontal',
-      className,
-      onCurrentIndexChange,
-      onHover,
-      onOpen,
-      onTags,
+export function ComicStrip({
+  ref,
+  comicId,
+  images,
+  initialIndex = 0,
+  orientation = 'horizontal',
+  className,
+  onCurrentIndexChange,
+  onHover,
+  onOpen,
+  onTags,
+}: ComicStripProps) {
+  const starBurst = useStarBurst()
+  const {
+    containerRef,
+    currentIndex,
+    jumpTo,
+    step,
+    layout,
+    onScroll,
+    visibleRange,
+  } = useComicStrip({
+    images,
+    initialIndex,
+    orientation,
+    onCurrentIndexChange,
+  })
+
+  useImperativeHandle(ref, () => ({ currentIndex, jumpTo, step }), [
+    currentIndex,
+    jumpTo,
+    step,
+  ])
+
+  const pageOf = (press: Press) => {
+    const page =
+      press.target instanceof Element
+        ? press.target.closest<HTMLElement>('[data-page-index]')
+        : null
+    return page ? images[Number(page.dataset.pageIndex)] : undefined
+  }
+  const gestures = usePressGestures({
+    onTap: (press) => {
+      const image = pageOf(press)
+      if (image) onOpen?.(image.index)
     },
-    ref,
-  ) {
-    const starBurst = useStarBurst()
-    const {
-      containerRef,
-      currentIndex,
-      jumpTo,
-      step,
-      layout,
-      onScroll,
-      visibleRange,
-    } = useComicStrip({
-      images,
-      initialIndex,
-      orientation,
-      onCurrentIndexChange,
-    })
+    onDoubleTap: (press) => {
+      const image = pageOf(press)
+      if (!image) return
+      const starred = !image.starred
+      void onTags(comicId, image.path, { starred })
+      starBurst.show(press.x, press.y, starred)
+    },
+  })
 
-    useImperativeHandle(ref, () => ({ currentIndex, jumpTo, step }), [
-      currentIndex,
-      jumpTo,
-      step,
-    ])
-
-    const pageOf = (press: Press) => {
-      const page =
-        press.target instanceof Element
-          ? press.target.closest<HTMLElement>('[data-page-index]')
-          : null
-      return page ? images[Number(page.dataset.pageIndex)] : undefined
-    }
-    const gestures = usePressGestures({
-      onTap: (press) => {
-        const image = pageOf(press)
-        if (image) onOpen?.(image.index)
-      },
-      onDoubleTap: (press) => {
-        const image = pageOf(press)
-        if (!image) return
-        const starred = !image.starred
-        void onTags(comicId, image.path, { starred })
-        starBurst.show(press.x, press.y, starred)
-      },
-    })
-
-    return (
+  return (
+    <div
+      ref={containerRef}
+      className={cn(
+        'scrollbar-hide min-h-0 min-w-0 touch-manipulation',
+        orientation === 'horizontal'
+          ? 'overflow-x-auto overflow-y-hidden'
+          : 'overflow-x-hidden overflow-y-auto',
+        className,
+      )}
+      onScroll={onScroll}
+      {...gestures}
+    >
       <div
-        ref={containerRef}
-        className={cn(
-          'scrollbar-hide min-h-0 min-w-0 touch-manipulation',
-          orientation === 'horizontal'
-            ? 'overflow-x-auto overflow-y-hidden'
-            : 'overflow-x-hidden overflow-y-auto',
-          className,
-        )}
-        onScroll={onScroll}
-        {...gestures}
+        className="relative"
+        style={
+          layout
+            ? orientation === 'horizontal'
+              ? { width: layout.totalSize, height: '100%' }
+              : { width: '100%', height: layout.totalSize }
+            : undefined
+        }
       >
-        <div
-          className="relative"
-          style={
-            layout
-              ? orientation === 'horizontal'
-                ? { width: layout.totalSize, height: '100%' }
-                : { width: '100%', height: layout.totalSize }
-              : undefined
-          }
-        >
-          {layout &&
-            images
-              .slice(visibleRange.start, visibleRange.end + 1)
-              .map((image, offset) => {
-                const page = layout.pages[visibleRange.start + offset]
-                if (!page) return null
+        {layout &&
+          images
+            .slice(visibleRange.start, visibleRange.end + 1)
+            .map((image, offset) => {
+              const page = layout.pages[visibleRange.start + offset]
+              if (!page) return null
 
-                return (
-                  <StripPage
-                    key={image.path}
-                    comicId={comicId}
-                    image={image}
-                    orientation={orientation}
-                    start={page.start}
-                    width={page.width}
-                    height={page.height}
-                    inView={
-                      page.index >= visibleRange.inViewStart &&
-                      page.index <= visibleRange.inViewEnd
-                    }
-                    onHover={onHover}
-                    onTags={onTags}
-                  />
-                )
-              })}
-        </div>
-        {starBurst.node}
+              return (
+                <StripPage
+                  key={image.path}
+                  comicId={comicId}
+                  image={image}
+                  orientation={orientation}
+                  start={page.start}
+                  width={page.width}
+                  height={page.height}
+                  inView={
+                    page.index >= visibleRange.inViewStart &&
+                    page.index <= visibleRange.inViewEnd
+                  }
+                  onHover={onHover}
+                  onTags={onTags}
+                />
+              )
+            })}
       </div>
-    )
-  },
-)
+      {starBurst.node}
+    </div>
+  )
+}

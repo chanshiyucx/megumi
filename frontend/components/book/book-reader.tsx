@@ -1,8 +1,8 @@
-import { SquareMenu, Star, StepForward, Trash2 } from 'lucide-react'
+import { SquareMenu, StepForward } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ReaderHeader, TagToggleButtons } from '@/components/ui/reader-header'
 import { RemoteProgressPrompt } from '@/components/ui/remote-progress-prompt'
 import { Spinner } from '@/components/ui/spinner'
-import { cn } from '@/lib/style'
 import type { JumpRequest } from '@/types/library'
 import { getBookImageBaseUrl } from './book-line'
 import { BookText } from './book-text'
@@ -103,61 +103,41 @@ export function BookReader({
         />
       )}
 
-      <div className="bg-base text-subtle relative grid h-8 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 overflow-hidden border-b px-3 text-xs">
-        <div className="flex shrink-0 gap-2">
-          <Button
-            className="hover:bg-overlay h-6 w-6 bg-transparent"
-            onClick={toggleToc}
-            onMouseDown={(e) => {
-              e.stopPropagation()
-            }}
-            title={isTocCollapsed ? '展开目录' : '收起目录'}
-            aria-expanded={!isTocCollapsed}
-            disabled={!chapters?.length}
-          >
-            <SquareMenu className="h-4 w-4" />
-          </Button>
-
-          {showReading && (
+      <ReaderHeader
+        title={heading}
+        actions={
+          <>
             <Button
-              className="h-6 w-6"
-              onClick={continueReading}
-              title="继续阅读"
+              className="hover:bg-overlay h-6 w-6 bg-transparent"
+              onClick={toggleToc}
+              onMouseDown={(e) => {
+                e.stopPropagation()
+              }}
+              title={isTocCollapsed ? '展开目录' : '收起目录'}
+              aria-expanded={!isTocCollapsed}
+              disabled={!chapters?.length}
             >
-              <StepForward className="h-4 w-4" />
+              <SquareMenu className="h-4 w-4" />
             </Button>
-          )}
-
-          <Button
-            className="h-6 w-6"
-            onClick={toggleBookDeleted}
-            title="标记删除"
-          >
-            <Trash2
-              className={cn('h-4 w-4', book.deleted && 'text-subtle/40')}
+            {showReading && (
+              <Button
+                className="h-6 w-6"
+                onClick={continueReading}
+                title="继续阅读"
+              >
+                <StepForward className="h-4 w-4" />
+              </Button>
+            )}
+            <TagToggleButtons
+              starred={book.starred}
+              deleted={book.deleted}
+              onToggleStarred={toggleBookStarred}
+              onToggleDeleted={toggleBookDeleted}
             />
-          </Button>
-
-          <Button
-            className="h-6 w-6"
-            onClick={toggleBookStarred}
-            title="标记收藏"
-          >
-            <Star
-              className={cn(
-                'h-4 w-4',
-                book.starred && 'text-love fill-gold/80',
-              )}
-            />
-          </Button>
-        </div>
-
-        <h3 className="min-w-0 truncate text-left" title={heading}>
-          {heading}
-        </h3>
-
-        <div className="flex shrink-0 gap-2 whitespace-nowrap">
-          {isLoading ? (
+          </>
+        }
+        status={
+          isLoading ? (
             <span className="tabular-nums">
               {loadProgress > 0 ? `${loadProgress}%` : '刷新中'}
             </span>
@@ -167,9 +147,9 @@ export function BookReader({
             </Button>
           ) : percent > 0 ? (
             <span>{percent}%</span>
-          ) : null}
-        </div>
-      </div>
+          ) : null
+        }
+      />
 
       <BookText
         key={bookId}

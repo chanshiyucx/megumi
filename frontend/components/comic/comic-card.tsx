@@ -1,12 +1,12 @@
 import { GridItem } from '@/components/media-card/grid-item'
 import { useProgressStore } from '@/store/progress'
-import type { Comic, FileTags } from '@/types/library'
+import type { Comic, TagWriter } from '@/types/library'
 
 interface ComicCardProps {
   comic: Comic
   isSelected: boolean
   onClick: (id: string) => void
-  onTags: (id: string, tags: FileTags) => Promise<void>
+  onTags: TagWriter
 }
 
 export function ComicCard({

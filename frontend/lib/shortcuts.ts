@@ -1,6 +1,3 @@
-// Single source of truth for keyboard shortcuts. Values are `KeyboardEvent.code`
-// (layout-independent).
-
 export const SHORTCUTS = {
   // Global — tab bar & layout
   toggleImmersive: 'Space',

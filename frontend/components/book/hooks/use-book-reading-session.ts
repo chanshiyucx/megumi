@@ -5,8 +5,9 @@ import {
   useRef,
   useState,
 } from 'react'
+import { useShortcuts } from '@/hooks/use-shortcuts'
 import { createBookProgress } from '@/lib/progress'
-import { SHORTCUTS, shouldIgnoreShortcut } from '@/lib/shortcuts'
+import { SHORTCUTS } from '@/lib/shortcuts'
 import { useLibraryStore } from '@/store/library'
 import { useProgressStore, watchProgress } from '@/store/progress'
 import { useTabsStore } from '@/store/tabs'
@@ -245,10 +246,8 @@ export function useBookReadingSession({
     })
   }
 
-  const handleKeyDown = useEffectEvent((e: KeyboardEvent) => {
-    if (shouldIgnoreShortcut(e)) return
-    if (!book) return
-    if (!showsPosition) return
+  useShortcuts((e) => {
+    if (!book || !showsPosition) return
 
     switch (e.code) {
       case SHORTCUTS.toggleToc:
@@ -265,13 +264,6 @@ export function useBookReadingSession({
         break
     }
   })
-
-  useEffect(() => {
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [])
 
   return {
     book,

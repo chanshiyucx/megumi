@@ -129,6 +129,16 @@ export interface FileTags {
   deleted?: boolean
 }
 
+// Writes the tags of a comic, book or video.
+export type TagWriter = (id: string, tags: FileTags) => Promise<void>
+
+// Writes the tags of one page (`imageKey`) of a comic.
+export type ImageTagWriter = (
+  comicId: string,
+  imageKey: string,
+  tags: FileTags,
+) => Promise<void>
+
 export interface ComicProgress {
   current: number
   total: number

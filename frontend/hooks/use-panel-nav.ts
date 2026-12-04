@@ -31,7 +31,6 @@ export function usePanelNav() {
   }
 
   return {
-    isPhone,
     readerVisible,
     middleClass,
     readerClass,

@@ -2,22 +2,12 @@ import { Expand, Pause, Play } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useLibraryStore } from '@/store/library'
+import { formatClock } from './lib/format-clock'
 
 interface VideoPlayerProps {
   videoId: string
   active: boolean
   playRequest?: number
-}
-
-function formatTime(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds < 0) return '0:00'
-  const rounded = Math.floor(seconds)
-  const hours = Math.floor(rounded / 3600)
-  const minutes = Math.floor((rounded % 3600) / 60)
-  const remainder = rounded % 60
-  return hours
-    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
-    : `${minutes}:${String(remainder).padStart(2, '0')}`
 }
 
 export function VideoPlayer({
@@ -120,7 +110,7 @@ export function VideoPlayer({
           )}
         </Button>
         <span className="shrink-0 text-xs tabular-nums">
-          {formatTime(currentTime)} / {formatTime(duration)}
+          {formatClock(currentTime)} / {formatClock(duration)}
         </span>
         <input
           aria-label="视频进度"

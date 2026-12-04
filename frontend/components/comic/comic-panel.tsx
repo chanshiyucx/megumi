@@ -1,7 +1,8 @@
-import { Grid2x2, Rows2, Star, StepForward, Trash2 } from 'lucide-react'
+import { Grid2x2, Rows2, StepForward } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { VirtuosoGrid } from 'react-virtuoso'
 import { Button } from '@/components/ui/button'
+import { ReaderHeader, TagToggleButtons } from '@/components/ui/reader-header'
 import { RemoteProgressPrompt } from '@/components/ui/remote-progress-prompt'
 import { cn } from '@/lib/style'
 import { useUIStore } from '@/store/ui'
@@ -101,59 +102,40 @@ export function ComicPanel({
 
   return (
     <div className={cn('relative min-h-0 flex-1 flex-col', className)}>
-      <div className="bg-base text-subtle relative grid h-8 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 overflow-hidden border-b px-3 text-xs">
-        <div className="flex shrink-0 gap-2">
-          <Button
-            className="h-6 w-6"
-            onClick={toggleViewMode}
-            title={viewMode === 'grid' ? '原图预览' : '网格模式'}
-          >
-            {viewMode === 'grid' ? (
-              <Rows2 className="h-4 w-4" />
-            ) : (
-              <Grid2x2 className="h-4 w-4" />
+      <ReaderHeader
+        title={comic?.title}
+        actions={
+          <>
+            <Button
+              className="h-6 w-6"
+              onClick={toggleViewMode}
+              title={viewMode === 'grid' ? '原图预览' : '网格模式'}
+            >
+              {viewMode === 'grid' ? (
+                <Rows2 className="h-4 w-4" />
+              ) : (
+                <Grid2x2 className="h-4 w-4" />
+              )}
+            </Button>
+            <Button
+              className="h-6 w-6"
+              onClick={continueReading}
+              title="继续阅读"
+            >
+              <StepForward className="h-4 w-4" />
+            </Button>
+            {comic && (
+              <TagToggleButtons
+                starred={comic.starred}
+                deleted={comic.deleted}
+                onToggleStarred={toggleComicStarred}
+                onToggleDeleted={toggleComicDeleted}
+              />
             )}
-          </Button>
-          <Button
-            className="h-6 w-6"
-            onClick={continueReading}
-            title="继续阅读"
-          >
-            <StepForward className="h-4 w-4" />
-          </Button>
-          {comic && (
-            <>
-              <Button
-                className="h-6 w-6"
-                onClick={toggleComicDeleted}
-                title="标记删除"
-              >
-                <Trash2
-                  className={cn('h-4 w-4', comic.deleted && 'text-subtle/40')}
-                />
-              </Button>
-              <Button
-                className="h-6 w-6"
-                onClick={toggleComicStarred}
-                title="标记收藏"
-              >
-                <Star
-                  className={cn(
-                    'h-4 w-4',
-                    comic.starred && 'text-love fill-gold/80',
-                  )}
-                />
-              </Button>
-            </>
-          )}
-        </div>
-
-        <h3 className="min-w-0 truncate text-left" title={comic?.title}>
-          {comic?.title}
-        </h3>
-
-        <span className="shrink-0 whitespace-nowrap">{pageStatusText}</span>
-      </div>
+          </>
+        }
+        status={pageStatusText}
+      />
       {viewMode === 'grid' ? (
         <div aria-label="图片列表" className="contents">
           <VirtuosoGrid

@@ -1,22 +1,23 @@
-import { useEffect, type RefObject } from 'react'
+import { useEffect, useEffectEvent, type RefObject } from 'react'
 
+/** Calls `handler` on a press outside `ref` while `enabled`. */
 export function useClickOutside<T extends HTMLElement>(
   ref: RefObject<T | null>,
   handler: () => void,
   enabled = true,
 ) {
+  const onOutside = useEffectEvent(handler)
+
   useEffect(() => {
     if (!enabled) return
 
-    const handleClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        handler()
-      }
+    const handleMouseDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onOutside()
     }
 
-    document.addEventListener('mousedown', handleClick)
+    document.addEventListener('mousedown', handleMouseDown)
     return () => {
-      document.removeEventListener('mousedown', handleClick)
+      document.removeEventListener('mousedown', handleMouseDown)
     }
-  }, [ref, handler, enabled])
+  }, [ref, enabled])
 }

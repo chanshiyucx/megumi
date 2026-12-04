@@ -10,13 +10,10 @@ import { useStarBurst } from '@/components/media-card/star-burst'
 import { Button } from '@/components/ui/button'
 import { usePressGestures } from '@/hooks/use-press-gestures'
 import { SHORTCUTS } from '@/lib/shortcuts'
-import type { FileTags, Image } from '@/types/library'
+import type { Image, ImageTagWriter } from '@/types/library'
 import { SingleImage } from './comic-image'
 
 const SWIPE_THRESHOLD = 50
-// A trackpad swipe flips once its horizontal scroll reaches this. The rest of
-// the gesture (momentum) is ignored until WHEEL_IDLE_MS of quiet, or until
-// the delta rises again after fading (WHEEL_RISE), which means a new swipe.
 const WHEEL_THRESHOLD = 60
 const WHEEL_IDLE_MS = 200
 const WHEEL_RISE = 6
@@ -27,7 +24,7 @@ interface ImagePreviewProps {
   index: number
   onIndexChange: (index: number) => void
   onClose: () => void
-  onTags: (id: string, imageKey: string, tags: FileTags) => Promise<void>
+  onTags: ImageTagWriter
 }
 
 function ImagePreview({
@@ -239,7 +236,7 @@ interface ImagePreviewOverlayProps {
   index: number
   onIndexChange: (index: number) => void
   onClose: () => void
-  onTags: (id: string, imageKey: string, tags: FileTags) => Promise<void>
+  onTags: ImageTagWriter
 }
 
 export function ImagePreviewOverlay({

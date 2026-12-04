@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { GridItem } from '@/components/media-card/grid-item'
 import { TagOverlay } from '@/components/media-card/tag-overlay'
 import { cn } from '@/lib/style'
-import type { FileTags, Image } from '@/types/library'
+import type { Image, ImageTagWriter } from '@/types/library'
 import { useImageTags } from './hooks/use-image-tags'
 
 // Retry delays for a failed page image; the thumbnail stays up meanwhile.
@@ -11,7 +11,7 @@ const RETRY_DELAYS_MS = [1000, 3000]
 interface ImageProps {
   comicId: string
   image: Image
-  onTags?: (id: string, imageKey: string, tags: FileTags) => Promise<void>
+  onTags?: ImageTagWriter
   onClick?: (index: number) => void
   isSelected?: boolean
   className?: string

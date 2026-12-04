@@ -1,6 +1,7 @@
-import { SquareMenu, Star, Trash2 } from 'lucide-react'
+import { SquareMenu } from 'lucide-react'
 import { useEffect, useRef, useState, type TransitionEvent } from 'react'
 import { Button } from '@/components/ui/button'
+import { ReaderHeader, TagToggleButtons } from '@/components/ui/reader-header'
 import { RemoteProgressPrompt } from '@/components/ui/remote-progress-prompt'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
@@ -161,16 +162,7 @@ export function ComicReader({ comicId }: ComicReaderProps) {
   if (!images.length) {
     return (
       <div className="bg-surface flex h-full w-full flex-col overflow-hidden">
-        <div
-          className={cn(
-            'bg-base text-subtle grid h-8 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-2 overflow-hidden border-b px-3 text-xs',
-            isImmersive && 'hidden',
-          )}
-        >
-          <h3 className="min-w-0 truncate text-left" title={comic.title}>
-            {comic.title}
-          </h3>
-        </div>
+        <ReaderHeader title={comic.title} hidden={isImmersive} />
 
         <ComicReaderStatus status={comicImageStatus} />
       </div>
@@ -189,57 +181,32 @@ export function ComicReader({ comicId }: ComicReaderProps) {
         onClose={handleCloseToc}
         onTransitionEnd={handleTocTransitionEnd}
       />
-      <div
-        className={cn(
-          'bg-base text-subtle relative grid h-8 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 overflow-hidden border-b px-3 text-xs',
-          isImmersive && 'hidden',
-        )}
-      >
-        <div className="flex shrink-0 gap-2">
-          <Button
-            className="hover:bg-overlay h-6 w-6 bg-transparent"
-            onClick={toggleToc}
-            aria-label={isTocCollapsed ? '展开目录' : '收起目录'}
-            aria-expanded={!isTocCollapsed}
-            onMouseDown={(e) => {
-              e.stopPropagation()
-            }}
-          >
-            <SquareMenu className="h-4 w-4" />
-          </Button>
-
-          <Button
-            className="h-6 w-6"
-            onClick={toggleComicDeleted}
-            title="标记删除"
-          >
-            <Trash2
-              className={cn('h-4 w-4', comic.deleted && 'text-subtle/40')}
+      <ReaderHeader
+        title={comic.title}
+        hidden={isImmersive}
+        actions={
+          <>
+            <Button
+              className="hover:bg-overlay h-6 w-6 bg-transparent"
+              onClick={toggleToc}
+              aria-label={isTocCollapsed ? '展开目录' : '收起目录'}
+              aria-expanded={!isTocCollapsed}
+              onMouseDown={(e) => {
+                e.stopPropagation()
+              }}
+            >
+              <SquareMenu className="h-4 w-4" />
+            </Button>
+            <TagToggleButtons
+              starred={comic.starred}
+              deleted={comic.deleted}
+              onToggleStarred={toggleComicStarred}
+              onToggleDeleted={toggleComicDeleted}
             />
-          </Button>
-
-          <Button
-            className="h-6 w-6"
-            onClick={toggleComicStarred}
-            title="标记收藏"
-          >
-            <Star
-              className={cn(
-                'h-4 w-4',
-                comic.starred && 'text-love fill-gold/80',
-              )}
-            />
-          </Button>
-        </div>
-
-        <h3 className="min-w-0 truncate text-left" title={comic.title}>
-          {comic.title}
-        </h3>
-
-        <span className="shrink-0 whitespace-nowrap">
-          {currentIndex + 1} / {images.length}
-        </span>
-      </div>
+          </>
+        }
+        status={`${currentIndex + 1} / ${images.length}`}
+      />
 
       <div className="bg-surface flex h-0 flex-1 items-center justify-center overflow-hidden">
         <ComicStrip

@@ -8,6 +8,7 @@ import {
 } from '@dnd-kit/core'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import {
+  arrayMove,
   SortableContext,
   useSortable,
   verticalListSortingStrategy,
@@ -33,23 +34,8 @@ const LibraryIcon = {
 }
 
 const POINTER_SENSOR_OPTIONS = { activationConstraint: { distance: 8 } }
-
-function reorderLibraryIdsAfterDrag(
-  libraryIds: string[],
-  activeId: string,
-  overId: string | null | undefined,
-) {
-  if (!overId || activeId === overId) return null
-
-  const oldIndex = libraryIds.indexOf(activeId)
-  const newIndex = libraryIds.indexOf(overId)
-  if (oldIndex === -1 || newIndex === -1) return null
-
-  const newOrder = [...libraryIds]
-  newOrder.splice(oldIndex, 1)
-  newOrder.splice(newIndex, 0, activeId)
-  return newOrder
-}
+const NAV_BUTTON_CLASS =
+  'h-8 w-full justify-start gap-2 rounded-none px-4 transition-all duration-300'
 
 interface SortableLibraryItemProps {
   library: Library
@@ -87,10 +73,7 @@ function SortableLibraryItem({
       className={cn('group relative', isDragging && 'z-10 opacity-80')}
     >
       <Button
-        className={cn(
-          'h-8 w-full justify-start gap-2 rounded-none px-4 transition-all duration-300',
-          isSelected && 'bg-overlay text-love',
-        )}
+        className={cn(NAV_BUTTON_CLASS, isSelected && 'bg-overlay text-love')}
         onClick={() => {
           onSelect(library)
         }}
@@ -130,14 +113,12 @@ export function Sidebar() {
 
   const sensors = useSensors(useSensor(PointerSensor, POINTER_SENSOR_OPTIONS))
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event
-    const newOrder = reorderLibraryIdsAfterDrag(
-      libraryIds,
-      active.id as string,
-      over?.id as string | null | undefined,
-    )
-    if (newOrder) reorderLibrary(newOrder)
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    if (!over || active.id === over.id) return
+    const from = libraryIds.indexOf(String(active.id))
+    const to = libraryIds.indexOf(String(over.id))
+    if (from !== -1 && to !== -1)
+      reorderLibrary(arrayMove(libraryIds, from, to))
   }
 
   const handleSelect = (library: Library) => {
@@ -161,7 +142,7 @@ export function Sidebar() {
       <ScrollArea aria-label="库列表" viewportClassName="min-h-0 flex-1">
         <Button
           className={cn(
-            'h-8 w-full justify-start gap-2 rounded-none px-4 transition-all duration-300',
+            NAV_BUTTON_CLASS,
             selectedLibraryId === FAVORITES_LIBRARY_ID &&
               'bg-overlay text-love',
           )}

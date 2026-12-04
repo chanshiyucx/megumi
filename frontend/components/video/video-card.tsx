@@ -1,21 +1,12 @@
 import { GridItem } from '@/components/media-card/grid-item'
-import type { FileTags, Video } from '@/types/library'
-
-function formatDuration(durationMs: number) {
-  const seconds = Math.max(0, Math.round(durationMs / 1000))
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  const remainder = seconds % 60
-  return hours
-    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
-    : `${minutes}:${String(remainder).padStart(2, '0')}`
-}
+import type { TagWriter, Video } from '@/types/library'
+import { formatClock } from './lib/format-clock'
 
 interface VideoCardProps {
   video: Video
   isSelected: boolean
   onClick: (id: string) => void
-  onTags: (id: string, tags: FileTags) => Promise<void>
+  onTags: TagWriter
 }
 
 export function VideoCard({
@@ -28,7 +19,7 @@ export function VideoCard({
     <GridItem
       title={video.title}
       cover={video.cover}
-      duration={formatDuration(video.durationMs)}
+      duration={formatClock(Math.round(video.durationMs / 1000))}
       starred={video.starred}
       deleted={video.deleted}
       isSelected={isSelected}

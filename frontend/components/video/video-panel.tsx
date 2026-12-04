@@ -1,7 +1,8 @@
-import { Star, StepForward, Trash2 } from 'lucide-react'
-import { useEffect, useEffectEvent } from 'react'
+import { StepForward } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { SHORTCUTS, shouldIgnoreShortcut } from '@/lib/shortcuts'
+import { ReaderHeader, TagToggleButtons } from '@/components/ui/reader-header'
+import { useShortcuts } from '@/hooks/use-shortcuts'
+import { SHORTCUTS } from '@/lib/shortcuts'
 import { cn } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
 import { useTabsStore } from '@/store/tabs'
@@ -35,9 +36,8 @@ export function VideoPanel({
     })
   }
 
-  const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (shouldIgnoreShortcut(event) || activeTab || !readerVisible || !video)
-      return
+  useShortcuts((event) => {
+    if (activeTab || !readerVisible || !video) return
     switch (event.code) {
       case SHORTCUTS.continueReading:
         openTab()
@@ -51,52 +51,34 @@ export function VideoPanel({
     }
   })
 
-  useEffect(() => {
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
-
   return (
     <div className={cn('min-h-0 min-w-0 flex-1 flex-col', className)}>
-      <div className="bg-base text-subtle grid h-8 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 border-b px-3 text-xs">
-        <div className="flex gap-2">
-          <Button className="h-6 w-6" onClick={openTab} title="在标签页中打开">
-            <StepForward className="h-4 w-4" />
-          </Button>
-          {video && (
-            <>
-              <Button
-                className="h-6 w-6"
-                onClick={() =>
-                  void updateVideoTags(video.id, { deleted: !video.deleted })
-                }
-                title="标记删除"
-              >
-                <Trash2
-                  className={cn('h-4 w-4', video.deleted && 'text-subtle/40')}
-                />
-              </Button>
-              <Button
-                className="h-6 w-6"
-                onClick={() =>
+      <ReaderHeader
+        title={video?.title}
+        actions={
+          <>
+            <Button
+              className="h-6 w-6"
+              onClick={openTab}
+              title="在标签页中打开"
+            >
+              <StepForward className="h-4 w-4" />
+            </Button>
+            {video && (
+              <TagToggleButtons
+                starred={video.starred}
+                deleted={video.deleted}
+                onToggleStarred={() =>
                   void updateVideoTags(video.id, { starred: !video.starred })
                 }
-                title="标记收藏"
-              >
-                <Star
-                  className={cn(
-                    'h-4 w-4',
-                    video.starred && 'text-love fill-gold/80',
-                  )}
-                />
-              </Button>
-            </>
-          )}
-        </div>
-        <h3 className="min-w-0 truncate" title={video?.title}>
-          {video?.title}
-        </h3>
-      </div>
+                onToggleDeleted={() =>
+                  void updateVideoTags(video.id, { deleted: !video.deleted })
+                }
+              />
+            )}
+          </>
+        }
+      />
       {video && (
         <VideoPlayer
           key={video.id}

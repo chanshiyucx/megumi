@@ -19,10 +19,10 @@ import {
   PanelLeftDashed,
   X,
 } from 'lucide-react'
-import { useEffect, useEffectEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { SHORTCUTS, shouldIgnoreShortcut } from '@/lib/shortcuts'
+import { useShortcuts } from '@/hooks/use-shortcuts'
+import { SHORTCUTS } from '@/lib/shortcuts'
 import { cn } from '@/lib/style'
 import { useTabsStore, type Tab } from '@/store/tabs'
 import { useUIStore } from '@/store/ui'
@@ -118,33 +118,15 @@ export function TabNav() {
     reorderTab(active.id as string, over.id as string)
   }
 
+  // Steps through the library ('') and the tabs as one ring.
   const navigateTab = (direction: 1 | -1) => {
     if (!tabs.length) return
-
-    const currentIndex = tabs.findIndex((tab) => tab.id === activeTab)
-
-    if (direction === -1) {
-      if (currentIndex > 0) {
-        setActiveTab(tabs[currentIndex - 1].id)
-      } else if (currentIndex === -1) {
-        setActiveTab(tabs[tabs.length - 1].id)
-      } else if (currentIndex === 0) {
-        setActiveTab('')
-      }
-    } else if (direction === 1) {
-      if (currentIndex < tabs.length - 1 && currentIndex !== -1) {
-        setActiveTab(tabs[currentIndex + 1].id)
-      } else if (currentIndex === -1) {
-        setActiveTab(tabs[0].id)
-      } else if (currentIndex === tabs.length - 1) {
-        setActiveTab('')
-      }
-    }
+    const ring = ['', ...tabs.map((tab) => tab.id)]
+    const index = Math.max(0, ring.indexOf(activeTab))
+    setActiveTab(ring[(index + direction + ring.length) % ring.length])
   }
 
-  const handleKeyDown = useEffectEvent((e: KeyboardEvent) => {
-    if (shouldIgnoreShortcut(e)) return
-
+  useShortcuts((e) => {
     switch (e.code) {
       case SHORTCUTS.toggleImmersive:
         // Keep Space for immersive mode even when a button is focused.
@@ -166,13 +148,6 @@ export function TabNav() {
         break
     }
   })
-
-  useEffect(() => {
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [])
 
   return (
     <div className="bg-base flex h-8 shrink-0 items-center gap-2 border-b px-3">

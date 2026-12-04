@@ -1,4 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import type { Image } from '@/types/library'
 import {
   clamp,
@@ -83,10 +89,30 @@ export function useComicStrip({
     layoutRef.current = layout
   }, [layout])
 
-  // A jump moves the offset without scrolling past the pages in between.
-  const resetMotion = (offset: number) => {
-    motionRef.current = { offset, time: performance.now() }
-  }
+  const cancelPendingScroll = useCallback(() => {
+    if (frameRef.current !== null) cancelAnimationFrame(frameRef.current)
+    if (stepTimerRef.current !== null) clearTimeout(stepTimerRef.current)
+    if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current)
+    frameRef.current = null
+    stepTargetRef.current = null
+    stepTimerRef.current = null
+    settleTimerRef.current = null
+  }, [])
+
+  const moveToOffset = useCallback(
+    (container: HTMLDivElement, targetOffset: number) => {
+      cancelPendingScroll()
+      setScrollOffset(container, orientation, targetOffset)
+      // The browser may clamp the offset; record the one it used, so the
+      // scroll event this move fires is ignored.
+      const offset = getScrollOffset(container, orientation)
+      pendingScrollOffsetRef.current = offset
+      motionRef.current = { offset, time: performance.now() }
+      setScrollingFast(false)
+      return offset
+    },
+    [cancelPendingScroll, orientation],
+  )
 
   const trackSpeed = (scrollOffset: number, viewportSize: number) => {
     const { offset, time } = motionRef.current
@@ -105,6 +131,7 @@ export function useComicStrip({
 
   const flushScrollState = () => {
     frameRef.current = null
+    const layout = layoutRef.current
     const scrollOffset = pendingScrollOffsetRef.current
     if (!layout) return
     trackSpeed(scrollOffset, layout.viewportSize)
@@ -129,10 +156,9 @@ export function useComicStrip({
     const container = containerRef.current
     if (!container) return
     const scrollOffset = getScrollOffset(container, orientation)
-    if (scrollOffset !== pendingScrollOffsetRef.current) {
-      directionRef.current =
-        scrollOffset > pendingScrollOffsetRef.current ? 1 : -1
-    }
+    if (scrollOffset === pendingScrollOffsetRef.current) return
+    directionRef.current =
+      scrollOffset > pendingScrollOffsetRef.current ? 1 : -1
     pendingScrollOffsetRef.current = scrollOffset
     if (
       stepTargetRef.current !== null &&
@@ -160,21 +186,13 @@ export function useComicStrip({
       return
     }
 
-    const targetOffset = getJumpOffset(layout, nextIndex)
-
     pendingJumpRef.current = null
     scrolledLayoutRef.current = layout
     // Reading goes on forward from wherever a jump lands, even a jump back.
-    pendingScrollOffsetRef.current = targetOffset
     directionRef.current = 1
-    resetMotion(targetOffset)
-    setScrollOffset(container, orientation, targetOffset)
+    const offset = moveToOffset(container, getJumpOffset(layout, nextIndex))
 
-    const nextRange = getVisibleRange(
-      layout,
-      targetOffset,
-      directionRef.current,
-    )
+    const nextRange = getVisibleRange(layout, offset, directionRef.current)
     visibleRangeRef.current = nextRange
     setVisibleRange(nextRange)
   }
@@ -243,19 +261,15 @@ export function useComicStrip({
 
     const previousLayout = scrolledLayoutRef.current
     scrolledLayoutRef.current = currentLayout
+    const isAnchoring =
+      pendingJumpRef.current === null && previousLayout !== null
     let targetOffset: number
-    if (pendingJumpRef.current === null && previousLayout) {
+    if (isAnchoring) {
       targetOffset = getAnchoredOffset(
         previousLayout,
         currentLayout,
         pendingScrollOffsetRef.current,
       )
-      // A new viewport may put another page mostly in view.
-      const nextIndex = getComicStripCurrentIndex(currentLayout, targetOffset)
-      if (nextIndex !== currentIndexRef.current) {
-        currentIndexRef.current = nextIndex
-        onCurrentIndexChangeRef.current?.(nextIndex)
-      }
     } else {
       const targetIndex = pendingJumpRef.current ?? currentIndexRef.current
       const nextIndex = clamp(targetIndex, 0, images.length - 1)
@@ -266,13 +280,19 @@ export function useComicStrip({
       directionRef.current = 1
     }
 
-    pendingScrollOffsetRef.current = targetOffset
-    resetMotion(targetOffset)
-    setScrollOffset(container, orientation, targetOffset)
+    const offset = moveToOffset(container, targetOffset)
+    if (isAnchoring) {
+      // A new viewport may put another page mostly in view.
+      const nextIndex = getComicStripCurrentIndex(currentLayout, offset)
+      if (nextIndex !== currentIndexRef.current) {
+        currentIndexRef.current = nextIndex
+        onCurrentIndexChangeRef.current?.(nextIndex)
+      }
+    }
 
     const nextRange = getVisibleRange(
       currentLayout,
-      targetOffset,
+      offset,
       directionRef.current,
     )
     visibleRangeRef.current = nextRange
@@ -284,16 +304,9 @@ export function useComicStrip({
         ? prev
         : nextRange,
     )
-  }, [images.length, layoutRestoreKey, orientation])
+  }, [images.length, layoutRestoreKey, moveToOffset])
 
-  useEffect(
-    () => () => {
-      if (frameRef.current !== null) cancelAnimationFrame(frameRef.current)
-      if (stepTimerRef.current !== null) clearTimeout(stepTimerRef.current)
-      if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current)
-    },
-    [],
-  )
+  useEffect(() => cancelPendingScroll, [cancelPendingScroll])
 
   return {
     containerRef,

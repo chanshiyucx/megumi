@@ -12,11 +12,6 @@ interface TaggedItem {
   deleted: boolean
 }
 
-interface ComicCollectionState {
-  comics: Record<string, Comic>
-  libraryComics: Record<string, string[]>
-}
-
 interface BookCollectionState {
   books: Record<string, Book>
   authorBooks: Record<string, string[]>
@@ -50,12 +45,12 @@ function compareComicOrder(a: Comic, b: Comic, sortMode: ComicLibrarySortMode) {
 }
 
 export function selectOrderedComicsForLibrary(
-  state: ComicCollectionState,
-  libraryId: string,
+  comicIds: readonly string[] | undefined,
+  comicsById: Record<string, Comic>,
   sortMode: ComicLibrarySortMode,
 ) {
-  return (state.libraryComics[libraryId] ?? [])
-    .map((id) => state.comics[id])
+  return (comicIds ?? [])
+    .map((id) => comicsById[id])
     .filter(exists)
     .toSorted((a, b) => compareComicOrder(a, b, sortMode))
 }

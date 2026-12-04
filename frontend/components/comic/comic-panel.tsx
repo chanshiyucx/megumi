@@ -8,6 +8,7 @@ import { cn } from '@/lib/style'
 import { useUIStore } from '@/store/ui'
 import type { Image, JumpRequest } from '@/types/library'
 import { GridImage } from './comic-image'
+import { ComicImageListStatus } from './comic-image-list-status'
 import { ComicStrip, type ComicStripHandle } from './comic-strip'
 import { useComicReadingSession } from './hooks/use-comic-reading-session'
 import { ImagePreviewOverlay } from './image-preview'
@@ -41,6 +42,7 @@ export function ComicPanel({
     comic,
     images,
     comicImageStatus,
+    retryImages,
     currentIndex,
     previewIndex,
     setPreviewIndex,
@@ -81,14 +83,7 @@ export function ComicPanel({
   }, [comicId, images.length, jumpRequest])
 
   const gridStartForComic = gridStart?.id === comicId ? gridStart : null
-
-  const pageStatusText = (() => {
-    if (!comic) return ''
-    if (images.length) return `${currentIndex + 1} / ${images.length}`
-    if (comicImageStatus === 'failed') return '加载失败'
-    if (comicImageStatus === 'empty') return '暂无图片'
-    return '加载中'
-  })()
+  const hasImages = images.length > 0
 
   const renderGridImage = (_index: number, img: Image) => (
     <GridImage
@@ -135,22 +130,26 @@ export function ComicPanel({
             )}
           </>
         }
-        status={pageStatusText}
+        status={hasImages ? `${currentIndex + 1} / ${images.length}` : null}
       />
-      {viewMode === 'grid' ? (
+      {comic && !hasImages && (
+        <ComicImageListStatus status={comicImageStatus} onRetry={retryImages} />
+      )}
+      {comic && hasImages && viewMode === 'grid' && (
         <div aria-label="图片列表" className="contents">
           <VirtuosoGrid
             key={`${comicId}:${gridStartForComic?.seq ?? 0}`}
             className="flex-1"
             data={images}
             computeItemKey={(_index, item) => item.path}
-            initialTopMostItemIndex={gridStartForComic?.index ?? 0}
+            initialTopMostItemIndex={currentIndex}
             itemContent={renderGridImage}
             listClassName="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))]"
             increaseViewportBy={600}
           />
         </div>
-      ) : (
+      )}
+      {comic && hasImages && viewMode === 'scroll' && (
         <ComicStrip
           key={comicId}
           ref={stripRef}

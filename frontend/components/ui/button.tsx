@@ -1,6 +1,6 @@
 import { cn } from '@/lib/style'
 
-type ButtonProps = React.ButtonHTMLAttributes<HTMLButtonElement>
+type ButtonProps = React.ComponentProps<'button'>
 
 export function Button({ className, children, ...props }: ButtonProps) {
   return (

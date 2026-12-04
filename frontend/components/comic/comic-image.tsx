@@ -21,13 +21,13 @@ interface ImageProps {
   comicId: string
   image: Image
   onTags?: ImageTagWriter
-  onClick?: (index: number) => void
-  isSelected?: boolean
-  className?: string
-  loading?: 'eager' | 'lazy'
 }
 
 interface GridImageProps extends ImageProps {
+  onClick: (index: number) => void
+  isSelected?: boolean
+  className?: string
+  loading?: 'eager' | 'lazy'
   revealTags?: boolean
 }
 
@@ -41,6 +41,10 @@ export function GridImage({
   revealTags,
   loading,
 }: GridImageProps) {
+  const toggleStar = () => {
+    void onTags?.(comicId, image.path, { starred: !image.starred })
+  }
+
   return (
     <GridItem
       className={className}
@@ -50,11 +54,8 @@ export function GridImage({
       isSelected={isSelected}
       revealTags={revealTags}
       loading={loading}
-      onClick={() => onClick?.(image.index)}
-      onStar={
-        onTags &&
-        (() => void onTags(comicId, image.path, { starred: !image.starred }))
-      }
+      onClick={() => onClick(image.index)}
+      onStar={onTags ? toggleStar : undefined}
     />
   )
 }
@@ -259,6 +260,7 @@ export function SingleImage({ comicId, image, onTags }: ImageProps) {
 }
 
 interface ScrollImageProps extends ImageProps {
+  className?: string
   urgent?: boolean
   rank?: number
 }

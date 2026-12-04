@@ -58,7 +58,6 @@ export async function fetchRemoteProgress() {
   return normalizeSnapshot(await apiReadOptional('/progress'))
 }
 
-
 export async function pushRemoteProgress(
   patch: ProgressSnapshot,
   { keepalive = false }: { keepalive?: boolean } = {},

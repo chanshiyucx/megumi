@@ -1,10 +1,11 @@
-import { X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import {
   useEffect,
   useEffectEvent,
   useLayoutEffect,
   useRef,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react'
 import { useStarBurst } from '@/components/media-card/star-burst'
 import { Button } from '@/components/ui/button'
@@ -18,6 +19,28 @@ const SWIPE_THRESHOLD = 50
 const WHEEL_THRESHOLD = 60
 const WHEEL_IDLE_MS = 200
 const WHEEL_RISE = 6
+
+interface PageButtonProps {
+  label: string
+  disabled: boolean
+  onClick: () => void
+  children: ReactNode
+}
+
+// aria-disabled, not disabled: a disabled button drops focus out of the
+// dialog, and its arrow keys with it.
+function PageButton({ label, disabled, onClick, children }: PageButtonProps) {
+  return (
+    <Button
+      aria-label={label}
+      aria-disabled={disabled}
+      className="aria-disabled:hover:bg-base h-8 w-8 aria-disabled:cursor-default aria-disabled:opacity-50"
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  )
+}
 
 interface ImagePreviewProps {
   comicId: string
@@ -38,6 +61,7 @@ function ImagePreview({
 }: ImagePreviewProps) {
   const currentImage = images[index]
   const dialogRef = useRef<HTMLDialogElement>(null)
+  const closeRef = useRef<HTMLButtonElement>(null)
   const touchStartRef = useRef<{ x: number; y: number } | null>(null)
   const starBurst = useStarBurst()
 
@@ -46,6 +70,8 @@ function ImagePreview({
     if (!dialog) return
     const opener = document.activeElement
     dialog.showModal()
+    // showModal focuses the first button; start on close instead.
+    closeRef.current?.focus()
     return () => {
       dialog.close()
       if (opener instanceof HTMLElement) opener.focus({ preventScroll: true })
@@ -217,29 +243,57 @@ function ImagePreview({
         onClose()
       }}
     >
-      <Button
-        aria-label="关闭图片预览"
-        className="bg-base/90 absolute right-3 bottom-3 z-20 h-8 w-8 shadow"
-        onClick={onClose}
-      >
-        <X className="h-5 w-5" />
-      </Button>
-      <div
-        className="relative flex h-full w-full touch-manipulation flex-col"
-        onTouchStart={handleTouchStart}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={() => {
-          touchStartRef.current = null
-        }}
-        {...gestures}
-      >
-        <SingleImage
-          key={currentImage.path}
-          comicId={comicId}
-          image={currentImage}
-          onTags={onTags}
-        />
-        {starBurst.node}
+      <div className="flex h-full flex-col">
+        <div
+          className="relative min-h-0 flex-1 touch-manipulation"
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={() => {
+            touchStartRef.current = null
+          }}
+          {...gestures}
+        >
+          <SingleImage
+            key={currentImage.path}
+            comicId={comicId}
+            image={currentImage}
+            onTags={onTags}
+          />
+          {starBurst.node}
+        </div>
+        <div className="bg-base grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-t px-3">
+          <div className="col-start-2 flex items-center gap-1">
+            <PageButton label="上一页" disabled={index === 0} onClick={goPrev}>
+              <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+            </PageButton>
+            <span
+              className="text-subtle min-w-16 text-center text-xs tabular-nums"
+              role="status"
+            >
+              <span className="sr-only">
+                第 {index + 1} 页，共 {images.length} 页
+              </span>
+              <span aria-hidden="true">
+                {index + 1} / {images.length}
+              </span>
+            </span>
+            <PageButton
+              label="下一页"
+              disabled={index === images.length - 1}
+              onClick={goNext}
+            >
+              <ChevronRight className="h-5 w-5" aria-hidden="true" />
+            </PageButton>
+          </div>
+          <Button
+            ref={closeRef}
+            aria-label="关闭图片预览"
+            className="h-8 w-8 justify-self-end"
+            onClick={onClose}
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </Button>
+        </div>
       </div>
     </dialog>
   )

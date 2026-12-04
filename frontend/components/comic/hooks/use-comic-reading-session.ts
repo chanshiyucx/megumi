@@ -124,6 +124,8 @@ export function useComicReadingSession({
     void getComicImages(comicId)
   }, [comicId, comicImageStatus, comicPath, getComicImages])
 
+  const retryImages = () => void getComicImages(comicId)
+
   // A strip coming back into view stays put unless the position changed
   // elsewhere meanwhile.
   useLayoutEffect(() => {
@@ -290,6 +292,7 @@ export function useComicReadingSession({
     comic,
     images,
     comicImageStatus,
+    retryImages,
     currentIndex,
     previewIndex,
     setPreviewIndex,

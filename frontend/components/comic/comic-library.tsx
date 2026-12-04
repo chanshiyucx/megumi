@@ -1,6 +1,6 @@
 import { ArrowDownAZ, CalendarArrowDown, CalendarArrowUp } from 'lucide-react'
+import { useMemo } from 'react'
 import { VirtuosoGrid } from 'react-virtuoso'
-import { useShallow } from 'zustand/react/shallow'
 import { COVER_GRID_CLASS } from '@/components/media-card/grid-item'
 import { Button } from '@/components/ui/button'
 import { usePanelNav } from '@/hooks/use-panel-nav'
@@ -33,10 +33,11 @@ export function ComicLibrary({ selectedLibrary }: ComicLibraryProps) {
   const comicId = useUIStore(
     (s) => s.navStatus[selectedLibrary.id]?.comicId ?? '',
   )
-  const comics = useLibraryStore(
-    useShallow((s) =>
-      selectOrderedComicsForLibrary(s, selectedLibrary.id, sortMode),
-    ),
+  const comicIds = useLibraryStore((s) => s.libraryComics[selectedLibrary.id])
+  const comicsById = useLibraryStore((s) => s.comics)
+  const comics = useMemo(
+    () => selectOrderedComicsForLibrary(comicIds, comicsById, sortMode),
+    [comicIds, comicsById, sortMode],
   )
 
   const cycleSortMode = () => {

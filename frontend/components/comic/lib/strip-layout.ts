@@ -145,6 +145,13 @@ export function getComicStripCurrentIndex(
 ): number {
   const { pages, viewportSize } = layout
   const viewportEnd = scrollOffset + viewportSize
+  if (
+    layout.totalSize > viewportSize &&
+    scrollOffset > 0 &&
+    viewportEnd >= layout.totalSize - EDGE_SLOP
+  ) {
+    return pages.length - 1
+  }
   const startIndex = Math.max(
     0,
     findFirstPageEndingAfter(pages, scrollOffset) - 1,

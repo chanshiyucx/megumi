@@ -1,5 +1,5 @@
 import { useMouseHover } from '@/components/media-card/hooks/use-tag-reveal'
-import type { FileTags, Image, ImageTagWriter } from '@/types/library'
+import type { Image, ImageTagWriter } from '@/types/library'
 
 export function useImageTags(
   comicId: string,
@@ -7,7 +7,10 @@ export function useImageTags(
   onTags: ImageTagWriter | undefined,
 ) {
   const { hovered, hoverProps } = useMouseHover()
-  const setTag = (tags: FileTags) => void onTags?.(comicId, image.path, tags)
+
+  const toggleStar = () => {
+    void onTags?.(comicId, image.path, { starred: !image.starred })
+  }
 
   return {
     hoverProps,
@@ -15,9 +18,7 @@ export function useImageTags(
       open: hovered,
       title: image.filename,
       starred: image.starred,
-      onStar: () => {
-        setTag({ starred: !image.starred })
-      },
+      onStar: onTags ? toggleStar : undefined,
     },
   }
 }

@@ -1,16 +1,16 @@
 import { SquareMenu } from 'lucide-react'
 import { useEffect, useRef, useState, type TransitionEvent } from 'react'
+import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso'
 import { Button } from '@/components/ui/button'
 import { ReaderHeader, TagToggleButtons } from '@/components/ui/reader-header'
 import { RemoteProgressPrompt } from '@/components/ui/remote-progress-prompt'
-import { ScrollArea } from '@/components/ui/scroll-area'
-import { Spinner } from '@/components/ui/spinner'
 import { useClickOutside } from '@/hooks/use-click-outside'
 import { useIsPhone } from '@/hooks/use-is-phone'
 import { cn } from '@/lib/style'
 import { useUIStore } from '@/store/ui'
-import type { ComicImageStatus, Image } from '@/types/library'
+import type { Image } from '@/types/library'
 import { GridImage } from './comic-image'
+import { ComicImageListStatus } from './comic-image-list-status'
 import { ComicStrip, type ComicStripHandle } from './comic-strip'
 import { useComicReadingSession } from './hooks/use-comic-reading-session'
 import { ImagePreviewOverlay } from './image-preview'
@@ -36,20 +36,14 @@ function TableOfContents({
   onClose,
   onTransitionEnd,
 }: TableOfContentsProps) {
-  const scrollRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<VirtuosoHandle>(null)
   const tocRef = useRef<HTMLDivElement>(null)
 
   useClickOutside(tocRef, onClose, !isCollapsed)
 
   useEffect(() => {
     if (isCollapsed) return
-    scrollRef.current
-      ?.querySelector(`[data-index="${currentIndex}"]`)
-      ?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'nearest',
-        inline: 'center',
-      })
+    listRef.current?.scrollToIndex({ index: currentIndex, align: 'center' })
   }, [currentIndex, isCollapsed])
 
   return (
@@ -66,26 +60,28 @@ function TableOfContents({
       onTransitionEnd={onTransitionEnd}
     >
       {renderImages && (
-        <ScrollArea ref={scrollRef} orientation="horizontal" className="flex">
-          {images.map((img) => (
-            <div
-              key={img.path}
-              data-index={img.index}
-              className="w-25 shrink-0"
-            >
+        <div className="h-37.5">
+          <Virtuoso
+            ref={listRef}
+            aria-label="漫画目录"
+            className="scrollbar-hide"
+            horizontalDirection
+            minOverscanItemCount={1}
+            data={images}
+            computeItemKey={(_index, image) => image.path}
+            initialTopMostItemIndex={{ index: currentIndex, align: 'center' }}
+            itemContent={(_index, image) => (
               <GridImage
-                className="w-full"
+                className="w-25"
                 comicId={comicId}
-                image={img}
+                image={image}
                 loading="lazy"
-                isSelected={currentIndex === img.index}
-                onClick={() => {
-                  onSelect(img.index)
-                }}
+                isSelected={currentIndex === image.index}
+                onClick={onSelect}
               />
-            </div>
-          ))}
-        </ScrollArea>
+            )}
+          />
+        </div>
       )}
     </div>
   )
@@ -93,22 +89,6 @@ function TableOfContents({
 
 interface ComicReaderProps {
   comicId: string
-}
-
-function ComicReaderStatus({ status }: { status: ComicImageStatus }) {
-  const isLoading = status === 'idle' || status === 'loading'
-
-  return (
-    <div className="text-subtle flex h-0 flex-1 flex-col items-center justify-center gap-3">
-      {isLoading ? (
-        <Spinner size="large" />
-      ) : (
-        <span className="text-xs">
-          {status === 'failed' ? '加载失败' : '暂无图片'}
-        </span>
-      )}
-    </div>
-  )
 }
 
 export function ComicReader({ comicId }: ComicReaderProps) {
@@ -131,6 +111,7 @@ export function ComicReader({ comicId }: ComicReaderProps) {
     comic,
     images,
     comicImageStatus,
+    retryImages,
     currentIndex,
     previewIndex,
     setPreviewIndex,
@@ -165,7 +146,7 @@ export function ComicReader({ comicId }: ComicReaderProps) {
       <div className="bg-surface flex h-full w-full flex-col overflow-hidden">
         <ReaderHeader title={comic.title} hidden={isImmersive} />
 
-        <ComicReaderStatus status={comicImageStatus} />
+        <ComicImageListStatus status={comicImageStatus} onRetry={retryImages} />
       </div>
     )
   }

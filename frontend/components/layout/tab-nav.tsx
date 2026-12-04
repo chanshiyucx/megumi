@@ -147,7 +147,7 @@ export function TabNav() {
 
     switch (e.code) {
       case SHORTCUTS.toggleImmersive:
-        // Reserve Space for immersive mode even when a button is focused.
+        // Keep Space for immersive mode even when a button is focused.
         e.preventDefault()
         if (!e.repeat) toggleImmersive()
         break

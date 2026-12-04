@@ -15,9 +15,8 @@ import type { Book, BookContent } from '@/types/library'
 
 const EMPTY_LINES: ReadonlySet<number> = new Set()
 
-// Match results per loaded text, per favorite object. The store keeps the
-// objects of untouched favorites across writes (immer), so toggling one
-// paragraph only matches the new or changed anchors instead of the whole book's.
+// Match results per text, per favorite object. Immer keeps untouched objects,
+// so a toggle only re-matches changed anchors.
 const matchCache = new WeakMap<
   BookParagraphIndex,
   WeakMap<ParagraphFavorite, ParagraphMatch | null>
@@ -53,8 +52,7 @@ export function useParagraphFavorites(
   const removeParagraphs = useParagraphsStore((s) => s.removeParagraphs)
   const updateParagraphs = useParagraphsStore((s) => s.updateParagraphs)
   const setMissing = useParagraphsStore((s) => s.setMissing)
-  // Ids already self-healed against the current text; a failed write is not
-  // retried in a loop, only after the text reloads.
+  // Ids already healed against the current text, so failed writes don't loop.
   const healedRef = useRef<{ text: unknown; ids: Set<string> }>({
     text: null,
     ids: new Set(),
@@ -65,10 +63,8 @@ export function useParagraphFavorites(
   }, [ensureLoaded])
 
   const bookTitle = book?.title
-  // These three stay explicit memos even with the compiler: the index is the
-  // match cache's key and tells the healing below which text it last ran
-  // against, and all three are that effect's dependencies, so each must
-  // change only with its inputs.
+  // Explicit memos: the index keys the match cache, and all three are effect
+  // dependencies that must stay stable.
   const index = useMemo(
     () => (content ? indexBook(content.lines, content.chapters) : null),
     [content],

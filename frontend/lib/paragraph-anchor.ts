@@ -1,22 +1,14 @@
 /**
- * Paragraph anchors: how a favorited book paragraph is found again after the
- * book text changes (content appended, re-formatted, lightly edited).
+ * Paragraph anchors: re-find a favorited paragraph after the book text changes.
+ * An anchor stores normalized text plus context; the line index is a hint.
  *
- * A paragraph is one non-empty line of the book (the reader's `lines`). Its
- * anchor stores the normalized text plus a little context; the line index is
- * only a hint. Matching tries, in order:
- *
- * 1. the same normalized text — unique hit wins; duplicates are told apart by
- *    neighbour context, chapter and closeness to the old relative position;
- * 2. a fuzzy match inside the anchor's chapter (or a window around its old
- *    position): one paragraph contains the other (split / merged paragraphs)
- *    or their character bigrams are similar enough (small edits).
- *
- * This module is pure so the matching rules can be exercised in isolation.
+ * Matching tries, in order:
+ * 1. exact normalized text, disambiguated by context, chapter and position;
+ * 2. fuzzy match within the chapter (or a window around the old position):
+ *    containment (split / merged) or bigram similarity (small edits).
  */
 
 export interface ParagraphAnchor {
-  // Normalized paragraph text.
   text: string
   // First CONTEXT_LENGTH characters of the neighbouring paragraphs.
   prev?: string
@@ -40,8 +32,7 @@ export interface BookParagraphIndex {
 
 export interface ParagraphMatch {
   lineIndex: number
-  // True when the anchor no longer describes the matched paragraph exactly
-  // (text, context, chapter or position moved) and should be rewritten.
+  // The anchor no longer matches exactly and should be rewritten.
   stale: boolean
 }
 
@@ -219,9 +210,7 @@ function fuzzyMatch(
       score = similarity(grams, gramCount, candidate)
     }
     if (score >= MIN_SIMILARITY) {
-      // Matching neighbours / chapter outweigh small similarity differences
-      // (up to +0.125), so a lookalike paragraph elsewhere loses to the one
-      // still sitting in its old context.
+      // Context bonus (up to +0.125) beats lookalikes elsewhere.
       candidates.push({
         index,
         score: score + contextScore(book, anchor, index) / 40,

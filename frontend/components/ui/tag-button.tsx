@@ -12,9 +12,8 @@ interface TagButtonProps {
 }
 
 /**
- * Transparent icon button overlaid on an image to toggle a tag. It swallows the
- * pointer/click events its tap rides on so the image's own tap and double-tap
- * gestures (and select-on-click) don't also fire.
+ * Icon button overlaid on an image to toggle a tag; swallows its events so the
+ * image's own gestures don't fire.
  */
 export function TagButton({
   className,

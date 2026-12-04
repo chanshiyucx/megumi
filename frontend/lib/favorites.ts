@@ -233,10 +233,8 @@ function byPosition(a: ParagraphFavorite, b: ParagraphFavorite) {
 }
 
 /**
- * Splits one book's paragraphs into blocks: a paragraph joins the previous
- * block when it directly follows it, or was favorited in the same action
- * (same createdAt), which keeps a selection that spanned an illustration
- * together.
+ * Splits a book's paragraphs into blocks of consecutive lines or ones favorited
+ * together (same createdAt, e.g. a selection spanning an illustration).
  */
 function toBlocks(paragraphs: ParagraphFavorite[], starred: boolean) {
   const blocks: FavoriteParagraphBlock[] = []
@@ -258,10 +256,8 @@ function toBlocks(paragraphs: ParagraphFavorite[], starred: boolean) {
 }
 
 /**
- * Paragraph favorites grouped by book in library order (books that no longer
- * exist go last), with each book's paragraphs merged into blocks. `removed`
- * are entries unfavorited in this session, listed unstarred so they can be
- * restored in place.
+ * Paragraph favorites grouped by book in library order (missing books last),
+ * merged into blocks. `removed` entries are listed unstarred for restoring.
  */
 function favoriteParagraphGroups(
   orderedBooks: Book[],
@@ -298,8 +294,7 @@ function favoriteParagraphGroups(
     .map(([bookTitle, entry]) => ({
       bookTitle,
       book: books.get(bookTitle)?.book,
-      // Removed blocks stay apart from the live ones so restoring one brings
-      // back exactly what was removed.
+      // Kept apart so restoring brings back exactly what was removed.
       blocks: [
         ...toBlocks(entry.starred, true),
         ...toBlocks(entry.removed, false),

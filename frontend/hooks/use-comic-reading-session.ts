@@ -85,9 +85,8 @@ export function useComicReadingSession({
   const acceptRemote = useProgressStore((s) => s.acceptRemote)
   const dismissRemote = useProgressStore((s) => s.dismissRemote)
   const savedIndex = progress?.current ?? 0
-  // Whether the page strip is in view: the reader tab in front, or the
-  // library's strip with no tab over it. It then shows the comic's reading
-  // position, so another device's newer one is offered instead of applied.
+  // On screen (front tab, or uncovered library): remote positions are
+  // offered, not applied.
   const stripVisible =
     surface.kind === 'reader'
       ? activeTab === comicId
@@ -125,9 +124,8 @@ export function useComicReadingSession({
     void getComicImages(comicId)
   }, [comicId, comicImageStatus, comicPath, getComicImages])
 
-  // A strip coming back into view is still where it was left, to the pixel.
-  // Move it only if the position changed meanwhile: read in another tab or
-  // the library, or taken from another device while out of view.
+  // A strip coming back into view stays put unless the position changed
+  // elsewhere meanwhile.
   useLayoutEffect(() => {
     if (!stripVisible || !images.length) return
     const strip = stripRef.current
@@ -228,10 +226,8 @@ export function useComicReadingSession({
     setPreviewIndex(-1)
   }
 
-  // ←/→ move the strip one page. The browser's own small arrow scroll is
-  // stopped; while the preview is open it pages the preview (its own listener)
-  // instead. Holding the key steps once: auto-repeat would chain steps onto a
-  // moving target and jitter, then land many pages on.
+  // ←/→ step one page (the preview handles its own keys). Auto-repeat is
+  // ignored: chained steps on a moving target jitter and overshoot.
   const stepStrip = (e: KeyboardEvent) => {
     e.preventDefault()
     if (previewIndex >= 0 || e.repeat) return

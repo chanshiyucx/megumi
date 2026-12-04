@@ -109,8 +109,7 @@ export async function fetchRemoteParagraphs() {
 }
 
 export function createParagraphId() {
-  // randomUUID needs a secure context; plain-http LAN access (e.g. an iPad on
-  // the dev server) falls back to a time + random id.
+  // randomUUID needs a secure context; plain-http LAN access falls back.
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
     try {
       return crypto.randomUUID()

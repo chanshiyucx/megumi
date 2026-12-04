@@ -14,9 +14,8 @@ interface LineProps {
 }
 
 const Line = ({ order, size }: LineProps) => {
-  // The `animate-spinner-scale` utility reads its duration/delay from these CSS
-  // custom properties (see --animate-spinner-scale in theme.css); setting
-  // animationDelay directly is ignored by the shorthand's var() defaults.
+  // `animate-spinner-scale` reads duration/delay from these custom properties
+  // (see theme.css); setting animationDelay directly has no effect.
   const style = {
     '--duration': '1s',
     '--delay': `${order * 0.1}s`,

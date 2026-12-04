@@ -21,18 +21,14 @@ import { cn } from '@/lib/style'
 import { useProgressStore } from '@/store/progress'
 import type { Chapter, JumpRequest } from '@/types/library'
 
-// Rail offset from the right edge when scrollbars overlay the content (macOS,
-// iOS) and take no layout width. With the rail's w-3 it ends 20px in, clear of
-// the lines' pr-6 text edge.
+// Rail offset for overlay scrollbars (macOS, iOS), clear of the lines' pr-6.
 const OVERLAY_SCROLLBAR_RAIL_OFFSET_PX = 8
 const MARKER_LABEL_LENGTH = 40
-// A marker's button height (h-4): markers closer than this on the rail would
-// cover each other, so they merge into one.
+// Marker button height (h-4); closer markers merge into one.
 const MARKER_SIZE_PX = 16
 
 const BOOK_IMAGE_LINE_PATTERN = /^\s*\[\]\(([^/\\]+)\)\s*$/
-// Caps lines at about 60 CJK characters (plus pl-4 pr-6) so wide windows keep
-// a readable measure; narrower readers just use their full width.
+// Caps lines at ~60 CJK characters (plus pl-4 pr-6) for a readable measure.
 const LINE_MEASURE_CLASS = 'mx-auto w-full max-w-[calc(60em+2.5rem)]'
 
 function parseBookImageFilename(line: string): string | null {
@@ -56,8 +52,8 @@ interface BookLineProps {
   starred?: boolean
 }
 
-// memo even with the compiler: a favorite toggled rebuilds the whole list,
-// and only the lines whose props changed should render again.
+// Explicit memo: a favorite toggle rebuilds the list; only changed lines
+// re-render.
 const BookLine = memo(function BookLine({
   imageBaseUrl,
   line,
@@ -78,8 +74,7 @@ const BookLine = memo(function BookLine({
         className={cn(
           LINE_MEASURE_CLASS,
           'pr-6 pb-4 pl-4',
-          // Hold room for the picture until it loads, so the text after it
-          // moves less when it comes in.
+          // Reserve room until the picture loads to reduce layout shift.
           loadedImageUrl !== imageUrl && 'min-h-[50vh]',
         )}
       >
@@ -121,9 +116,8 @@ interface ParagraphFavoriteButtonProps {
   onToggle: () => void
 }
 
-// Floats over the current selection (or, on touch screens, sits docked at the
-// bottom of the reader); acting on it favorites (or, when every selected
-// paragraph already is, unfavorites) the whole paragraphs touched.
+// Floats over the selection (docked at the bottom on touch screens) and toggles
+// favorites on every paragraph it touches.
 function ParagraphFavoriteButton({
   x,
   y,
@@ -143,8 +137,7 @@ function ParagraphFavoriteButton({
           : '-mt-2 -translate-y-full px-3 py-1.5 text-xs',
       )}
       style={docked ? undefined : { left: x, top: y }}
-      // Keep the selection alive on desktop; the click acts on the paragraphs
-      // captured from it anyway, in case a touch browser clears it first.
+      // Keep the selection alive on desktop; the click uses captured lines.
       onPointerDown={(e) => {
         e.preventDefault()
       }}
@@ -162,7 +155,7 @@ interface FavoriteMarker {
   key: string
   kind: 'chapter' | 'paragraph'
   lineIndex: number
-  // Position along the scroll height, 0-100.
+  // 0-100 along the scroll height.
   top: number
   label: string
 }
@@ -170,10 +163,10 @@ interface FavoriteMarker {
 interface MarkerGroup {
   key: string
   kind: FavoriteMarker['kind']
-  // Where the first marker sits and where a click jumps.
+  // First marker's line; a click jumps here.
   lineIndex: number
   top: number
-  // Line of the last marker: the group counts as read once it is passed.
+  // Last marker's line; the group counts as read once passed.
   lastLineIndex: number
   count: number
   label: string
@@ -190,7 +183,6 @@ function groupMarkers(markers: FavoriteMarker[], railHeight: number) {
       group.count += 1
       group.lastLineIndex = Math.max(group.lastLineIndex, marker.lineIndex)
       group.label += `\n${marker.label}`
-      // A chapter in the group shows as its dash.
       if (marker.kind === 'chapter') group.kind = 'chapter'
       continue
     }
@@ -213,17 +205,14 @@ function groupMarkers(markers: FavoriteMarker[], railHeight: number) {
 interface FavoriteRailProps {
   bookId: string
   markers: FavoriteMarker[]
-  // Position along the scroll height (0-100) of a line, on the markers' scale.
+  // 0-100 position of a line, on the markers' scale.
   topOf: (lineIndex: number) => number
   right: number
   onJump: (lineIndex: number) => void
 }
 
-// Marks favorited chapters (dashes) and paragraph runs (dots) beside the
-// scrollbar at their share of the scroll height; a click jumps there. A thin
-// line marks the reading position, and the favorites already passed are
-// dimmed, so the rail tells what is still ahead even with the scrollbar
-// hidden.
+// Rail beside the scrollbar: favorited chapters (dashes) and paragraph runs
+// (dots), the reading position, and passed favorites dimmed. Click to jump.
 function FavoriteRail({
   bookId,
   markers,
@@ -236,8 +225,8 @@ function FavoriteRail({
   // The rail alone follows the position, so scrolling re-renders only it.
   const currentLine = useProgressStore((s) => s.books[bookId]?.current ?? 0)
   const hasMarkers = markers.length > 0
-  // An explicit memo: the compiler leaves this call uncached, and the rail
-  // re-renders on every progress update while scrolling.
+  // Explicit memo: the compiler leaves this uncached, and the rail
+  // re-renders while scrolling.
   const groups = useMemo(
     () => groupMarkers(markers, railHeight),
     [markers, railHeight],
@@ -301,8 +290,7 @@ function FavoriteRail({
   )
 }
 
-// First line whose bottom is below the top edge of the scroller. `text` holds
-// one element per line, in order, laid out top to bottom.
+// First line whose bottom is below the scroller's top edge.
 function topVisibleLine(scroller: HTMLElement, text: HTMLElement) {
   const items = text.children
   const top = scroller.scrollTop
@@ -330,7 +318,6 @@ function excerpt(line: string) {
 }
 
 export interface BookTextHandle {
-  // Puts the line at the top of the reader.
   scrollToLine: (lineIndex: number) => void
 }
 
@@ -347,9 +334,8 @@ interface BookTextProps {
 }
 
 /**
- * The whole book as one native scrolling list: books here are short enough
- * (a few thousand paragraphs) to lay out at once, which keeps every position
- * exact instead of resting on estimated line heights.
+ * The whole book as one native scrolling list (no virtualization): books are
+ * short enough to lay out at once, which keeps every position exact.
  */
 function BookText({
   ref,
@@ -373,11 +359,9 @@ function BookText({
   const [railRight, setRailRight] = useState(OVERLAY_SCROLLBAR_RAIL_OFFSET_PX)
   // Each line's top as a share (0-100) of the scroll height, for the rail.
   const [lineTops, setLineTops] = useState<number[] | null>(null)
-  // The line the last jump put at the top and where that left the scroller.
-  // Until the reader scrolls, the jump holds: a reflow (a picture loading)
-  // puts the line back at the top, and the scrolls the jump and the reflow
-  // fire are not the reader's. They would report the line jumped to, or for
-  // a line near the end (which cannot reach the top) an earlier one.
+  // The last jump's line and resulting scrollTop. It holds until the user
+  // scrolls: reflows put the line back on top, and scrolls fired by the jump
+  // or reflow are not reported as reading progress.
   const jumpRef = useRef<{ line: number; top: number } | null>(null)
 
   const scrollToLine = (lineIndex: number) => {
@@ -427,8 +411,7 @@ function BookText({
     }
   }, [])
 
-  // Measured from the laid-out text, again whenever it reflows (a new width,
-  // a picture loading), after putting a jump still held back in place.
+  // Re-measured on every reflow, after restoring a held jump.
   useLayoutEffect(() => {
     const scroller = scrollerRef.current
     const text = textRef.current
@@ -495,9 +478,6 @@ function BookText({
     <div ref={contentRef} className="book-reader-content relative min-h-0 flex-1">
       <div ref={scrollerRef} className="relative h-full overflow-y-auto">
         <div ref={textRef} className="py-16">
-          {/* Every line of the book, rendered at once. The compiler keeps
-              this list across selection changes; BookLine's memo re-renders
-              only the lines a favorite toggles. */}
           {lines.map((line, index) => (
             <BookLine
               key={index}
@@ -555,8 +535,7 @@ function TableOfContents({
 
   useClickOutside(tocRef, onClose, !isCollapsed)
 
-  // Open at the chapter being read; later progress changes leave the list
-  // where the reader has scrolled it.
+  // Open at the current chapter; later progress doesn't move the list.
   useEffect(() => {
     if (isCollapsed) return
     scrollRef.current

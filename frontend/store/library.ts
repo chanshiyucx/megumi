@@ -86,8 +86,7 @@ interface LibraryState {
   bookSources: Record<string, RemoteBookSource>
   bookChapterStatus: Record<string, LoadStatus>
   bookRefreshTokens: Record<string, number>
-  // Comics / books that hold at least one starred page / chapter, from the
-  // tags; the favorites view loads their details to list those.
+  // Items with at least one starred page / chapter, for the favorites view.
   favoriteImageComicIds: string[]
   favoriteChapterBookIds: string[]
   loadStatus: LoadStatus

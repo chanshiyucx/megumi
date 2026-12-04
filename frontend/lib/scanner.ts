@@ -1,8 +1,6 @@
 import type { BookContent } from '@/types/library'
 
-// Parsed texts kept in memory, most recently used last. Book URLs carry the
-// file's mtime, so an entry never goes stale; the cap bounds memory when
-// several long books are open.
+// LRU of parsed texts. URLs carry the mtime, so entries never go stale.
 const MAX_CACHED_BOOKS = 3
 
 interface BookLoad {
@@ -56,11 +54,7 @@ async function fetchBook(
   return result
 }
 
-/**
- * Loads and parses a book's text. Readers of the same book (library preview
- * and tab) share one download and one parsed copy; `force` reloads it. The
- * returned content is shared, so callers must not mutate it.
- */
+/** Loads and parses a book, shared by readers (read-only); `force` reloads. */
 export async function parseBook(
   url: string,
   {
@@ -86,7 +80,7 @@ export async function parseBook(
     while (bookLoads.size > MAX_CACHED_BOOKS) {
       bookLoads.delete(bookLoads.keys().next().value!)
     }
-    // A failed load is not kept, so the next open tries again.
+    // Don't cache failures.
     current.content.catch(() => {
       if (bookLoads.get(url) === current) bookLoads.delete(url)
     })

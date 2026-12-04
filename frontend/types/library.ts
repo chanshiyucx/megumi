@@ -48,17 +48,12 @@ export interface FavoritesNavStatus {
   videoId?: string
 }
 
-/**
- * A one-shot request to move a reader to a position (a comic page index or a
- * book line index). `seq` changes on every request so asking for the same spot
- * twice still jumps.
- */
+/** One-shot jump to a page / line index; `seq` allows repeating a request. */
 export interface JumpRequest {
   id: string
   index: number
   seq: number
-  // Book jumps only: go to this favorited paragraph instead of `index`, once
-  // the reader has matched it against the current text.
+  // Books only: jump to this favorited paragraph instead of `index`.
   paragraphId?: string
 }
 

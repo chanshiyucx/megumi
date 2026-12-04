@@ -6,7 +6,7 @@ const TAP_SLOP = 16 // a press may wiggle this much and still be a "tap"
 const GAP_SLOP = 40 // the two taps may land this far apart
 
 export interface Press {
-  // 'mouse', 'pen' or 'touch': surfaces answer a mouse and a finger differently.
+  // 'mouse', 'pen' or 'touch'.
   pointerType: string
   x: number
   y: number
@@ -18,14 +18,11 @@ interface PressGestures {
   onDoubleTap?: (press: Press) => void
   // Touch and pen only: a mouse held down is still a click.
   onLongPress?: (press: Press) => void
-  // Whether this tap may still become a double tap. One that cannot fires at
-  // once instead of waiting DOUBLE_MS; by default every tap may when
-  // onDoubleTap is set.
+  // Whether this tap may become a double; if not, it fires without waiting.
   canDoubleTap?: (press: Press) => boolean
 }
 
-// Spread onto a child (e.g. an overlaid button) that handles its own tap and
-// must not let the parent's press gestures, which ride these events, also fire.
+// Spread onto a child that handles its own tap so the parent's don't fire.
 export const stopPointerProps = {
   onPointerDown: (e: PointerEvent) => {
     e.stopPropagation()
@@ -63,9 +60,8 @@ function toPress(e: PointerEvent): Press {
 }
 
 /**
- * Tap, double-tap and long press from one pointer handler, for mouse and touch
- * alike. When both tap and double-tap are wanted a single tap is held back by
- * `DOUBLE_MS` to see whether a second tap turns it into a double.
+ * Tap, double-tap and long press for mouse and touch. With both tap handlers
+ * set, a tap waits `DOUBLE_MS` for a possible second one.
  */
 export function usePressGestures({
   onTap,
@@ -130,7 +126,6 @@ export function usePressGestures({
       longPressed.current = false
       return
     }
-    // A drag/swipe travelled too far to count as a tap.
     if (
       Math.abs(e.clientX - down.current.x) > TAP_SLOP ||
       Math.abs(e.clientY - down.current.y) > TAP_SLOP

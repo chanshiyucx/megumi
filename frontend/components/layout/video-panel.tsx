@@ -16,10 +16,7 @@ interface VideoPanelProps {
   playRequest: number
 }
 
-/**
- * The player side of a video surface: toolbar plus inline player. Shared by
- * the video library and the favorites view.
- */
+/** Toolbar and inline player; shared with the favorites view. */
 export function VideoPanel({
   videoId,
   className,

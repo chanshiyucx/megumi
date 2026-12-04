@@ -10,7 +10,7 @@ import { cn } from '@/lib/style'
 import type { FileTags, Image } from '@/types/library'
 
 export interface ComicStripHandle {
-  // The page the strip is on: the one it last reported, or is jumping to.
+  // Last reported page, or the jump target.
   currentIndex: () => number
   jumpTo: (index?: number) => void
   // Smoothly moves one page forward (1) or back (-1); see getStepOffset.
@@ -25,7 +25,6 @@ interface ComicStripProps {
   className?: string
   onCurrentIndexChange?: (index: number) => void
   onHover?: (index: number | null) => void
-  // Opens the page in the preview: a tap or click on it.
   onOpen?: (index: number) => void
   onTags: (id: string, imageKey: string, tags: FileTags) => Promise<void>
 }
@@ -43,8 +42,8 @@ interface StripPageProps {
   onTags: (id: string, imageKey: string, tags: FileTags) => Promise<void>
 }
 
-// memo even with the compiler: a scroll that moves the rendered range
-// rebuilds the page list, and pages already on screen should not render again.
+// Explicit memo: a range change rebuilds the list; on-screen pages shouldn't
+// re-render.
 const StripPage = memo(function StripPage({
   comicId,
   image,
@@ -120,9 +119,7 @@ export const ComicStrip = forwardRef<ComicStripHandle, ComicStripProps>(
       step,
     ])
 
-    // A tap or click opens a page in the preview and a double one toggles its
-    // star, for a finger and a mouse alike. A mouse also shows a page's tags
-    // on hover and steps with the arrow keys.
+    // Tap opens the preview, double tap toggles the star.
     const pageOf = (press: Press) => {
       const page =
         press.target instanceof Element

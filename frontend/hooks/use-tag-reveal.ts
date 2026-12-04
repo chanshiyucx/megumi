@@ -21,9 +21,7 @@ export function useMouseHover() {
 
 interface TagRevealOptions {
   onTap?: (press: Press) => void
-  // Reveal the tag controls: on hover with a mouse, or by a long press with a
-  // finger (which a press outside, or another long press, collapses). A tap
-  // is left to the surface either way.
+  // Reveal on mouse hover or touch long press; taps go to the surface.
   reveal?: boolean
 }
 

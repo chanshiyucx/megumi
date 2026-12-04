@@ -38,8 +38,6 @@ export function ComicItem({
 }: ComicItemProps) {
   const progress = useProgressStore((s) => s.comics[comic.id])
 
-  // A starred cover shows a star badge, and a deleted one greys out and shows a
-  // trash badge; tapping either badge toggles that tag.
   return (
     <GridItem
       title={comic.title}

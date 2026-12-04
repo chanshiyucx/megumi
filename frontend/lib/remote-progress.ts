@@ -74,10 +74,9 @@ export async function fetchRemoteProgress() {
 }
 
 /**
- * Sends entries for the Worker to keep where they are newer than its own, and
- * returns what it holds for those ids afterwards. `keepalive` is for a page
- * being hidden or closed: it goes out as a plain-text POST, which needs no
- * CORS preflight, so the browser can finish it after the page is gone.
+ * Sends entries (the Worker keeps the newer ones) and returns what it holds for
+ * those ids. `keepalive` sends a plain-text POST (no preflight) for a page
+ * that is closing.
  */
 export async function pushRemoteProgress(
   patch: ProgressSnapshot,

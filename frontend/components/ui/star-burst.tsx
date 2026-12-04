@@ -9,9 +9,8 @@ interface Burst {
 }
 
 /**
- * A star that pops where a double tap starred (or unstarred) a page, so a
- * finger sees the toggle land without a tag bar. `show` takes viewport
- * coordinates; render `node` anywhere, it is fixed-positioned.
+ * A star that pops where a double tap toggled a page's star. `show` takes
+ * viewport coordinates; `node` is fixed-positioned and can render anywhere.
  */
 export function useStarBurst() {
   const [burst, setBurst] = useState<Burst | null>(null)

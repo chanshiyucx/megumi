@@ -10,8 +10,7 @@ interface TagOverlayProps {
   deleted?: boolean
   onStar?: () => void
   onDelete?: () => void
-  // Collapse the reveal after a tag is toggled, so the icons fall back to
-  // reflecting the image's own state.
+  // Collapses the reveal after a tag is toggled.
   onClose?: () => void
   // 'bar' overlays a top bar (title | star) on a full-size page;
   // 'card' pins the icons to the top corners with the title as a bottom caption.
@@ -24,10 +23,8 @@ const SIZE = {
 }
 
 /**
- * Tag controls overlaid on a taggable image, shared by the grid, scroll strip
- * and preview so the appearance and reveal rules live in one place. An active
- * tag (starred/deleted) always shows its icon; `open` additionally reveals the
- * inactive icons and the title. Tapping an icon toggles that tag.
+ * Tag controls overlaid on an image (grid, strip, preview). Active tags always
+ * show; `open` also reveals inactive icons and the title.
  */
 export function TagOverlay({
   open,
@@ -94,8 +91,7 @@ export function TagOverlay({
   }
 
   return (
-    // pointer-events-none lets taps on the empty bar fall through to the image;
-    // the buttons re-enable pointer events and swallow their own taps.
+    // Taps on the empty bar fall through to the image.
     <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center gap-3 p-0.5">
       {trash}
       <span className={cn('min-w-0 flex-1', titleClass)}>{open && title}</span>

@@ -18,11 +18,7 @@ interface ComicPanelProps {
   jumpRequest?: JumpRequest
 }
 
-/**
- * The page side of a comic surface: toolbar plus page grid or vertical strip,
- * with the full-size preview overlay. Shared by the comic library and the
- * favorites view; opening a tab only happens through "继续阅读".
- */
+/** Toolbar, page grid / strip and preview; shared with the favorites view. */
 export function ComicPanel({
   comicId,
   className,
@@ -31,8 +27,7 @@ export function ComicPanel({
 }: ComicPanelProps) {
   const stripRef = useRef<ComicStripHandle>(null)
   const handledJumpRef = useRef(0)
-  // The grid ignores scrollToIndex until it has measured itself, so a jump
-  // remounts it starting at the target page instead.
+  // The grid ignores scrollToIndex before measuring, so a jump remounts it.
   const [gridStart, setGridStart] = useState<JumpRequest | null>(null)
 
   const viewMode = useUIStore((s) => s.comicLibraryViewMode)

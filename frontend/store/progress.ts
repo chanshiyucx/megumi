@@ -21,17 +21,14 @@ export type { ProgressCollection } from '@/lib/remote-progress'
 interface ProgressState {
   comics: Record<string, ComicProgress>
   books: Record<string, BookProgress>
-  // Newer positions from another device for a comic / book on screen here.
-  // The reader offers to jump there instead of moving under the reader.
+  // Newer remote positions for items on screen, offered rather than applied.
   remote: ProgressSnapshot
   updateComicProgress: (comicId: string, progress: ComicProgress) => void
   updateBookProgress: (bookId: string, progress: BookProgress) => void
   refresh: () => Promise<void>
-  // Takes the other device's position, its lastRead included, as the local
-  // one; the reader then moves there itself.
+  // Adopts the remote position (with lastRead); the reader then moves there.
   acceptRemote: (collection: ProgressCollection, id: string) => void
-  // Keeps reading here: forgets the other position and marks the local one as
-  // the latest so it wins on every device.
+  // Drops the remote position and marks the local one latest everywhere.
   dismissRemote: (collection: ProgressCollection, id: string) => void
 }
 
@@ -40,14 +37,12 @@ interface PersistedProgressState {
   books: Record<string, BookProgress>
 }
 
-// Readers write every position as it changes (each line scrolled past); the
-// whole map goes to localStorage at most this often, and the Worker gets a
-// batch: the first change waits PUSH_DELAY_MS for more to join it.
+// Positions change on every line scrolled, so localStorage writes and Worker
+// pushes are batched.
 const PERSIST_DELAY_MS = 1000
 const PUSH_DELAY_MS = 5000
 const PUSH_CHUNK_ENTRIES = 1000
-// keepalive requests share a 64 KB body budget per page; one request with
-// headroom goes out.
+// keepalive requests share a 64 KB body budget per page.
 const KEEPALIVE_CHUNK_BYTES = 60 * 1024
 
 const utf8 = new TextEncoder()
@@ -65,9 +60,8 @@ function progressKey(collection: ProgressCollection, id: string) {
 }
 
 /**
- * Marks a comic / book as on screen until the returned cleanup runs. A newer
- * position from another device then waits in `remote` for the reader to offer
- * it; items not on screen take it directly.
+ * Marks an item as on screen until cleanup. Meanwhile newer remote positions
+ * wait in `remote`; items off screen take them directly.
  */
 export function watchProgress(collection: ProgressCollection, id: string) {
   const key = progressKey(collection, id)
@@ -83,9 +77,8 @@ export function watchProgress(collection: ProgressCollection, id: string) {
   }
 }
 
-// Once nothing shows the comic / book, an offer left unanswered is settled the
-// way an item off screen would have been: the other device's position is taken
-// unless this device read on after it arrived.
+// Once off screen, an unanswered offer is taken unless this device read on
+// after it arrived.
 function settleOffered(collection: ProgressCollection, id: string) {
   const state = useProgressStore.getState()
   const offered = state.remote[collection][id]
@@ -99,9 +92,8 @@ function settleOffered(collection: ProgressCollection, id: string) {
 }
 
 /**
- * localStorage behind a delay: the latest state waits in memory and is written
- * once PERSIST_DELAY_MS after the first change, or right away when the page is
- * hidden or closed.
+ * localStorage written PERSIST_DELAY_MS after the first change, or at once
+ * when the page hides.
  */
 function createDeferredStorage<S>(): PersistStorage<S> | undefined {
   if (typeof window === 'undefined') return undefined
@@ -157,8 +149,7 @@ function mergePersistedProgress(
 
   const state = persisted as Partial<PersistedProgressState>
   const books = isProgressRecord(state.books) as Record<string, BookProgress>
-  // Older saves wrote '' before the first chapter, which the Worker refuses
-  // and every push would then retry.
+  // Older saves wrote '' before the first chapter, which the Worker refuses.
   for (const entry of Object.values(books)) {
     if (entry?.currentChapterTitle === '') delete entry.currentChapterTitle
   }
@@ -169,9 +160,8 @@ function mergePersistedProgress(
   }
 }
 
-// Opening or restoring a reader re-saves the position it already has; such a
-// write must not refresh lastRead, or a device that was merely opened would
-// count as the latest reader and override where another device got to.
+// Re-saving an unchanged position (on open/restore) must not refresh lastRead,
+// or merely opening a device would override another device's progress.
 function samePosition(a: BookProgress | undefined, b: BookProgress) {
   return (
     a?.current === b.current &&
@@ -180,9 +170,8 @@ function samePosition(a: BookProgress | undefined, b: BookProgress) {
   )
 }
 
-// lastRead only moves forward per entry: an entry that came from a device
-// whose clock runs ahead, or was stamped past it on "stay here", must not be
-// followed by an older-looking local write the Worker would refuse.
+// lastRead only moves forward per entry, even against a clock running ahead,
+// so the Worker never refuses a local write as older.
 function withNextLastRead<T extends BookProgress>(
   previous: BookProgress | undefined,
   progress: T,
@@ -202,8 +191,7 @@ function markDirty(collection: ProgressCollection, id: string) {
   }
 }
 
-// Splits a patch by entry count and by its JSON size in UTF-8 bytes (ids are
-// paths and chapter titles, mostly CJK at 3 bytes a character).
+// Splits a patch by entry count and UTF-8 JSON size.
 function chunkSnapshot(
   snapshot: ProgressSnapshot,
   maxEntries: number,
@@ -246,9 +234,8 @@ function markChunksDirty(chunks: ProgressSnapshot[]) {
 }
 
 /**
- * Takes in positions held by the Worker: an entry newer than the local one
- * replaces it, unless that comic / book is on screen at another position, in
- * which case it waits in `remote` for the reader.
+ * Merges Worker positions: newer entries replace local ones, unless the item is
+ * on screen elsewhere, where they wait in `remote`.
  */
 function mergeRemote(snapshot: ProgressSnapshot) {
   const state = useProgressStore.getState()
@@ -284,11 +271,8 @@ function mergeRemote(snapshot: ProgressSnapshot) {
 }
 
 /**
- * Sends the changed entries; the ones that fail are sent again later.
- *
- * A page being hidden or closed sends one keepalive request. What does not
- * fit in it, or a push the closing page cancels, is not lost: the next
- * refresh sends every local entry newer than the Worker's.
+ * Sends changed entries; failures are retried later. A closing page sends one
+ * keepalive request; anything left over goes out on the next refresh.
  */
 export async function pushProgress({
   keepalive = false,
@@ -325,13 +309,9 @@ export async function pushProgress({
 }
 
 /**
- * Pulls other devices' positions now and whenever the page comes back into
- * view, and sends pending ones when it is hidden or closed, where a batched
- * write would otherwise be lost. Returns the cleanup.
- *
- * Unlike the library refresh this is not rate-limited: a GET that has not
- * changed is a 304, and picking a book back up right after reading it on
- * another device is the case that matters.
+ * Pulls remote positions now and whenever the page becomes visible, and flushes
+ * pending ones when it hides. Not rate-limited: unchanged GETs are 304s.
+ * Returns the cleanup.
  */
 export function initializeProgressSync() {
   const refresh = () => {
@@ -388,8 +368,7 @@ export const useProgressStore = create<ProgressState>()(
           try {
             const snapshot = await fetchRemoteProgress()
             mergeRemote(snapshot)
-            // Local entries the Worker lacks or holds older (positions read
-            // offline, or from before sync existed) go up.
+            // Push local entries the Worker lacks or holds older.
             const state = get()
             for (const collection of PROGRESS_COLLECTIONS) {
               for (const [id, entry] of Object.entries(state[collection])) {
@@ -411,8 +390,7 @@ export const useProgressStore = create<ProgressState>()(
       acceptRemote: (collection, id) => {
         const accepted = get().remote[collection][id]
         if (!accepted) return
-        // Its lastRead becomes the floor for the writes that follow, which
-        // stay ahead of it even when that device's clock runs ahead.
+        // Its lastRead becomes the floor for following writes.
         set((state) => {
           delete state.remote[collection][id]
           state[collection][id] = accepted
@@ -425,8 +403,7 @@ export const useProgressStore = create<ProgressState>()(
         set((state) => {
           delete state.remote[collection][id]
           const local = state[collection][id]
-          // Newer than the dismissed position even if that device's clock
-          // runs ahead of this one's.
+          // Stay newer than the dismissed position despite clock skew.
           if (local) {
             local.lastRead = Math.max(Date.now(), dismissed.lastRead + 1)
           }

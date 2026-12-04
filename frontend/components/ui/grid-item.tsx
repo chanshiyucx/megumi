@@ -5,8 +5,7 @@ import { useTagReveal } from '@/hooks/use-tag-reveal'
 import { cn } from '@/lib/style'
 import type { ComicProgress } from '@/types/library'
 
-// Cover columns fill a LIST_COLUMN_CLASS column: three on iPads, four on
-// desktop; phones use the full width and fit as many 128px columns as they can.
+// Three columns on iPad, four on desktop; phones fit as many 128px as possible.
 export const COVER_GRID_CLASS =
   'grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] md:grid-cols-3 min-[87.5rem]:grid-cols-4'
 
@@ -19,10 +18,8 @@ interface GridItemProps {
   isSelected?: boolean
   progress?: ComicProgress
   duration?: string
-  // When set, the tag buttons and the title (centred at the bottom) show on
-  // mouse hover, or after a long press with a finger; a tap still runs
-  // onClick. Active tags stay shown either way. Used for page thumbnails;
-  // covers / TOC only show active tags.
+  // Show tag buttons and title on hover / long press (page thumbnails).
+  // Active tags always show.
   revealTags?: boolean
   loading?: 'eager' | 'lazy'
   onClick: () => void
@@ -71,9 +68,7 @@ export function GridItem({
         aria-current={isSelected || undefined}
         className="block h-full w-full rounded-none bg-transparent hover:bg-transparent focus-visible:-outline-offset-4"
         onClick={(event) => {
-          // Pointer clicks and taps go on to the card's own handlers. This
-          // one is for the keyboard and assistive tech, which carry no click
-          // count.
+          // Keyboard / assistive tech only; pointers use their own handlers.
           if (event.detail > 0) return
           event.stopPropagation()
           onClick()

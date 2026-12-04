@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-// Phones are anything below Tailwind's `md` breakpoint (768px); iPad/Mac sit
-// at or above it. 767.98px sidesteps fractional-DPI rounding at the boundary.
+// Below Tailwind's `md`; .98 sidesteps fractional-DPI rounding.
 const PHONE_QUERY = '(max-width: 767.98px)'
 
 const getServerPhoneSnapshot = () => false

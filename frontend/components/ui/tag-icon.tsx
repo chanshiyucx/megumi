@@ -9,11 +9,7 @@ interface TagIconProps {
   className?: string
 }
 
-/**
- * A tag-state icon: white outline when inactive, gold-filled (star) or muted
- * (trash) when active. Shared by the grid badges and the preview tag bar so the
- * two render the same state and never drift apart.
- */
+/** Outline when inactive; gold star or muted trash when active. */
 export function TagIcon({ kind, active, className }: TagIconProps) {
   if (kind === 'star') {
     return (

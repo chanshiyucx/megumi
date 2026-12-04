@@ -19,16 +19,13 @@ import type { FileTags, Image } from '@/types/library'
 
 // Min horizontal travel (px) for a touch drag to count as a prev/next swipe.
 const SWIPE_THRESHOLD = 50
-// A two-finger trackpad swipe flips once its horizontal scroll adds up to
-// this. The rest of that gesture, momentum included, is ignored until no
-// scroll has come for WHEEL_IDLE_MS, or until a new swipe starts: momentum
-// only fades, so per-event scroll that has faded to half its peak and then
-// climbs WHEEL_RISE past twice its low point is fingers swiping again.
+// A trackpad swipe flips once its horizontal scroll reaches this. The rest of
+// the gesture (momentum) is ignored until WHEEL_IDLE_MS of quiet, or until
+// the delta rises again after fading (WHEEL_RISE), which means a new swipe.
 const WHEEL_THRESHOLD = 60
 const WHEEL_IDLE_MS = 200
 const WHEEL_RISE = 6
-// A page image that fails to load (a dropped connection) is requested again
-// after each of these delays; the thumbnail stays up meanwhile.
+// Retry delays for a failed page image; the thumbnail stays up meanwhile.
 const RETRY_DELAYS_MS = [1000, 3000]
 
 interface ImageProps {
@@ -149,9 +146,7 @@ function SingleImage({ comicId, image, onTags }: ImageProps) {
       <div
         {...hoverProps}
         className="group relative"
-        // The page's fitted box, sized before either image loads so the
-        // thumbnail and the full image stack in it and the tag bar sits on
-        // the page's top edge.
+        // Sized before load so thumbnail and full image stack in it.
         style={{
           aspectRatio: `${image.width} / ${image.height}`,
           width: `min(100cqw, calc(100cqh * ${image.width / image.height}))`,
@@ -241,10 +236,7 @@ function ImagePreview({
     onIndexChange(index + 1)
   }
 
-  // A tap or click closes the preview and a double one toggles the page's
-  // star, for a finger and a mouse alike. A finger or two on a trackpad swipe
-  // to flip pages; a mouse flips with the arrow keys and shows the tag bar on
-  // hover.
+  // Tap closes the preview, double tap toggles the star.
   const gestures = usePressGestures({
     onTap: onClose,
     onDoubleTap: (press) => {
@@ -317,8 +309,7 @@ function ImagePreview({
     wheel.flipped = true
     wheel.peak = step
     wheel.trough = step
-    // Fingers moving left scroll right (positive deltaX): the next page, as
-    // with a finger swipe.
+    // Positive deltaX (fingers moving left) goes to the next page.
     if (wheel.dx > 0) goNext()
     else goPrev()
   })
@@ -335,10 +326,7 @@ function ImagePreview({
     }
   }, [])
 
-  // Warm the HTTP cache for the pages around this one so left/right
-  // navigation paints instantly instead of fetching on keypress; reading
-  // goes forward, so two ahead and one back. Thumbnails go first: they are
-  // what a flip shows until the full image is in.
+  // Preload two pages ahead and one back, thumbnails first.
   useEffect(() => {
     if (index < 0) return
     const neighbors = [images[index + 1], images[index + 2], images[index - 1]]
@@ -351,8 +339,7 @@ function ImagePreview({
     }
   }, [index, images])
 
-  // Mobile has no arrow keys: a horizontal swipe flips pages. Ignore mostly
-  // vertical drags.
+  // Horizontal touch swipe flips pages; mostly vertical drags are ignored.
   const handleTouchStart = (e: React.TouchEvent) => {
     const t = e.touches[0]
     touchStartRef.current = { x: t.clientX, y: t.clientY }

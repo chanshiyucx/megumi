@@ -8,8 +8,7 @@ interface RemoteProgressPromptProps {
   onDismiss: () => void
 }
 
-// Floats at the bottom of a reader when another device has read this comic /
-// book further; jumping is the reader's choice, never automatic.
+// Offers to jump to a newer position from another device; never automatic.
 export function RemoteProgressPrompt({
   label,
   onJump,

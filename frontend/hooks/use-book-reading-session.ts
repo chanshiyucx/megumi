@@ -71,8 +71,7 @@ export function useBookReadingSession({
   const lines = content?.lines ?? EMPTY_LINES
 
   const updateBookProgress = useProgressStore((s) => s.updateBookProgress)
-  // Only what the header and TOC show is subscribed to: the position itself
-  // changes with every line scrolled past.
+  // Subscribe to the chapter only; the line changes on every scroll.
   const currentChapter = useProgressStore((s) => {
     const line = s.books[bookId]?.current ?? 0
     return chapters?.findLast((chapter) => chapter.lineIndex <= line)
@@ -83,23 +82,21 @@ export function useBookReadingSession({
   const remoteProgress = useProgressStore((s) => s.remote.books[bookId])
   const acceptRemote = useProgressStore((s) => s.acceptRemote)
   const dismissRemote = useProgressStore((s) => s.dismissRemote)
-  // The reader is on screen: the tab in front, or the library with no tab
-  // over it. Another device's newer position is then offered, not applied.
+  // On screen (front tab, or uncovered library): remote positions are
+  // offered, not applied.
   const showsPosition =
     surface === 'tab' ? activeTab === bookId : readerVisible && !activeTab
 
   const refreshTokenRef = useRef({ bookId, token: bookRefreshToken, retry })
   const handledJumpRef = useRef(0)
-  // The line the text has at the top, last reported or jumped to, and the
-  // loaded text it is a line of.
+  // Top line (last reported or jumped to) and the text it belongs to.
   const shownRef = useRef<{ content: BookContent; line: number } | null>(null)
 
   const jumpTo = (targetIndex?: number) => {
     if (!book || !content?.lines.length || !showsPosition) return
 
-    // Read the store, not this render: a jump request and the restore after
-    // loading run in the same commit, and the restore must aim where the
-    // jump just moved the progress rather than where it was before.
+    // Read the store, not this render: a jump in the same commit may have
+    // just moved it.
     const saved = useProgressStore.getState().books[bookId]?.current ?? 0
     const index = Math.max(0, Math.min(targetIndex ?? saved, lines.length - 1))
     const newProgress = createBookProgress(
@@ -127,8 +124,7 @@ export function useBookReadingSession({
       !showsPosition
     )
       return
-    // A paragraph jump waits until favorites are loaded and matched; one whose
-    // paragraph is gone from the text is dropped.
+    // Wait for favorites to match; drop the jump if the paragraph is gone.
     if (jumpRequest.paragraphId && !paragraphFavorites.ready) return
     handledJumpRef.current = jumpRequest.seq
     const index = resolveJump(jumpRequest)
@@ -184,11 +180,8 @@ export function useBookReadingSession({
     return watchProgress('books', bookId)
   }, [bookId, showsPosition])
 
-  // A text just loaded opens at the saved line. One coming back into view is
-  // still where it was left, to the pixel; aiming at the saved line again
-  // would drop the part of it scrolled past, so it moves only if the position
-  // changed meanwhile: read in another tab or the library, or taken from
-  // another device while out of view.
+  // A freshly loaded text opens at the saved line. One coming back into view
+  // stays put unless the position changed elsewhere meanwhile.
   useLayoutEffect(() => {
     if (!showsPosition || !content?.lines.length) return
     const shown = shownRef.current

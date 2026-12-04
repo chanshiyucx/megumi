@@ -11,9 +11,8 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  /* Keep the app chrome non-selectable without placing user-select: none on
-   * the book content or any of its ancestors. Mobile Safari can otherwise
-   * refuse to start a text selection inside the reader. */
+  /* Chrome is non-selectable, but not the book content or its ancestors:
+   * Mobile Safari won't start a selection inside them otherwise. */
   *:not(
     .book-reader-content,
     .book-reader-content *,

@@ -1,16 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Image } from '@/types/library'
 
-// Pages kept mounted (and so loaded) around the viewport, in viewports: more
-// in the reading direction, so the pages coming up get the bandwidth rather
-// than the ones already read.
+// Pages kept mounted around the viewport, in viewports; more ahead than behind.
 const AHEAD_VIEWPORTS = 3
 const BEHIND_VIEWPORTS = 1
 const DEFAULT_MAX_RENDERED_PAGES = 16
 // A page edge this close to the viewport edge counts as aligned with it.
 const EDGE_SLOP = 2
-// Upper bound for a smooth step scroll; after it the next step reads the real
-// scroll offset again even if the animation was interrupted.
+// Max duration of a smooth step; after it the real offset is trusted again.
 const STEP_SETTLE_MS = 800
 export type ComicStripOrientation = 'horizontal' | 'vertical'
 
@@ -207,8 +204,6 @@ function getVisibleRange(
     scrollOffset + layout.viewportSize + (direction > 0 ? ahead : behind),
   )
 
-  // createLayout produces contiguous pages and a positive viewport, so the
-  // first intersecting page cannot come after the last intersecting page.
   let start = findFirstPageEndingAfter(layout.pages, visibleStart)
   let end = findLastPageStartingBefore(layout.pages, visibleEnd)
   const inViewStart = findFirstPageEndingAfter(layout.pages, scrollOffset)
@@ -218,9 +213,7 @@ function getVisibleRange(
   )
 
   if (end - start + 1 > maxRenderedPages) {
-    // Over the cap: keep every page in view, then split the slots left over
-    // the way the overscan is split, more in the reading direction; slots one
-    // side cannot use (start / end of the comic) go to the other.
+    // Over the cap: keep pages in view, favour the reading direction.
     const spare = Math.max(0, maxRenderedPages - (inViewEnd - inViewStart + 1))
     const behindShare = Math.floor(
       (spare * BEHIND_VIEWPORTS) / (AHEAD_VIEWPORTS + BEHIND_VIEWPORTS),
@@ -252,14 +245,9 @@ function shouldUpdateVisibleRange(
 /**
  * Where a one-page step from `offset` lands.
  *
- * Horizontal: forward brings the first page cut off by the far viewport edge
- * fully into view (its end on that edge), backward does the same for the near
- * edge; a page wider than the viewport is walked through a viewport at a time.
- *
- * Vertical: a step moves to the next / previous page and puts its top at the
- * top of the viewport. A page running past the viewport (a wide strip makes
- * pages taller than it) is walked through a viewport at a time first, so its
- * lower part is not skipped.
+ * Horizontal: brings the page cut off by the far / near edge into view.
+ * Vertical: puts the next / previous page's top at the viewport top.
+ * Pages larger than the viewport are walked through a viewport at a time.
  */
 function getStepOffset(
   layout: ComicStripLayout,
@@ -318,10 +306,8 @@ function getStepOffset(
 }
 
 /**
- * Where a jump to `index` lands: the page at the start edge, so the page the
- * strip then reports as current (the first one mostly in view) is the target.
- * Centering it left the previous page in view, which was saved instead and
- * moved the position back one page on every jump and reopen.
+ * Where a jump to `index` lands: the page at the start edge, so it is what the
+ * strip reports as current (centering would report the previous page).
  */
 function getJumpOffset(layout: ComicStripLayout, index: number) {
   return clamp(
@@ -331,11 +317,7 @@ function getJumpOffset(layout: ComicStripLayout, index: number) {
   )
 }
 
-/**
- * Where `offset`, a scroll offset in `from`, lands in `to`: on the same page,
- * the same fraction of the way into it. A resize keeps the reader on the spot
- * they were reading instead of snapping it to the start of a page.
- */
+/** Maps `offset` from `from` to `to`, at the same fraction into its page. */
 function getAnchoredOffset(
   from: ComicStripLayout,
   to: ComicStripLayout,
@@ -371,17 +353,15 @@ export function useComicStrip({
   const pendingJumpRef = useRef<number | null>(initialIndex)
   const frameRef = useRef<number | null>(null)
   const pendingScrollOffsetRef = useRef(0)
-  // Which way the reader last scrolled; reading starts forward.
+  // Last scroll direction.
   const directionRef = useRef<1 | -1>(1)
-  // Destination of an in-flight smooth step, so quick repeated steps chain
-  // from where the last one is heading rather than from mid-animation.
+  // Target of an in-flight smooth step, so repeated steps chain from it.
   const stepTargetRef = useRef<number | null>(null)
   const stepTimerRef = useRef<number | null>(null)
   const currentIndexRef = useRef(initialIndex)
   const visibleRangeRef = useRef<VisibleRange>(EMPTY_RANGE)
   const layoutRef = useRef<ComicStripLayout | null>(null)
-  // The layout the current scroll offset was set in, for anchoring it when
-  // the layout changes.
+  // Layout the current offset belongs to, for anchoring on layout change.
   const scrolledLayoutRef = useRef<ComicStripLayout | null>(null)
   const onCurrentIndexChangeRef =
     useRef<UseComicStripOptions['onCurrentIndexChange']>(onCurrentIndexChange)
@@ -406,10 +386,8 @@ export function useComicStrip({
     onCurrentIndexChangeRef.current = onCurrentIndexChange
   }, [onCurrentIndexChange])
 
-  // Layout effect, declared before the scroll-restore effect below: that effect
-  // reads layoutRef.current synchronously in the same commit, so the ref must be
-  // refreshed first (a passive effect lagged a commit behind, leaving the
-  // initial visibleRange at {0,0} until the first scroll).
+  // Must be a layout effect declared before the scroll-restore effect, which
+  // reads layoutRef.current in the same commit.
   useLayoutEffect(() => {
     layoutRef.current = layout
   }, [layout])
@@ -525,9 +503,7 @@ export function useComicStrip({
     const updateSize = () => {
       const width = container.clientWidth
       const height = container.clientHeight
-      // A hidden strip (a background tab, the library's reader on a phone)
-      // measures 0. Keep the last layout: the content keeps its size, so the
-      // browser keeps the scroll offset and shows the same spot again.
+      // A hidden strip measures 0; keep the last layout and scroll offset.
       if (width <= 0 || height <= 0) return
       setContainerSize((prev) =>
         prev.width === width && prev.height === height

@@ -6,9 +6,7 @@ export interface ParagraphSelection {
   // Anchor point for the floating button, relative to the container.
   x: number
   y: number
-  // Touch screens dock the button at the bottom of the reader instead: the
-  // system copy / translate menu pops up above or below the selection,
-  // wherever there is room, and a web page can neither move nor extend it.
+  // Touch screens dock the button at the bottom, clear of the system menu.
   docked: boolean
 }
 
@@ -21,10 +19,8 @@ function lineElementOf(node: Node) {
 }
 
 /**
- * Tracks the text selection inside `containerRef` as whole paragraphs: any
- * paragraph the selection touches counts, however little of it is selected.
- * Paragraph elements carry `data-line-index`; `isSelectable` filters out lines
- * that cannot be favorited (illustrations).
+ * Tracks the selection inside `containerRef` as the whole paragraphs it touches
+ * (elements with `data-line-index`, filtered by `isSelectable`).
  */
 export function useParagraphSelection(
   containerRef: RefObject<HTMLElement | null>,
@@ -94,8 +90,7 @@ export function useParagraphSelection(
     }
 
     document.addEventListener('selectionchange', schedule)
-    // Scroll events do not bubble; capture the reader's inner scroller so the
-    // button follows the selection.
+    // Capture: scroll events don't bubble from the inner scroller.
     container.addEventListener('scroll', schedule, true)
     return () => {
       if (frame !== null) cancelAnimationFrame(frame)

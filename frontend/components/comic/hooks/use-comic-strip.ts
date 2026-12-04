@@ -10,8 +10,8 @@ import {
   getScrollOffset,
   getStepOffset,
   getVisibleRange,
+  mergeVisibleRange,
   setScrollOffset,
-  shouldUpdateVisibleRange,
   type ComicStripLayout,
   type ComicStripOrientation,
   type VisibleRange,
@@ -19,6 +19,10 @@ import {
 
 // Max duration of a smooth step; after it the real offset is trusted again.
 const STEP_SETTLE_MS = 800
+// Faster than a viewport per FAST_VIEWPORT_MS, pages only flash by: their
+// originals wait until the strip has moved slower for SETTLE_MS.
+const FAST_VIEWPORT_MS = 200
+const SETTLE_MS = 150
 
 interface UseComicStripOptions {
   images: Image[]
@@ -46,6 +50,9 @@ export function useComicStrip({
   const layoutRef = useRef<ComicStripLayout | null>(null)
   // Layout the current offset belongs to, for anchoring on layout change.
   const scrolledLayoutRef = useRef<ComicStripLayout | null>(null)
+  // Offset and time of the last scroll frame, for the scroll speed.
+  const motionRef = useRef({ offset: 0, time: 0 })
+  const settleTimerRef = useRef<number | null>(null)
   // A ref, not useEffectEvent: scroll frames call it outside effects.
   const onCurrentIndexChangeRef = useRef(onCurrentIndexChange)
 
@@ -54,6 +61,7 @@ export function useComicStrip({
     height: 0,
   })
   const [visibleRange, setVisibleRange] = useState<VisibleRange>(EMPTY_RANGE)
+  const [scrollingFast, setScrollingFast] = useState(false)
 
   const layout = createLayout(
     images,
@@ -75,10 +83,31 @@ export function useComicStrip({
     layoutRef.current = layout
   }, [layout])
 
+  // A jump moves the offset without scrolling past the pages in between.
+  const resetMotion = (offset: number) => {
+    motionRef.current = { offset, time: performance.now() }
+  }
+
+  const trackSpeed = (scrollOffset: number, viewportSize: number) => {
+    const { offset, time } = motionRef.current
+    const now = performance.now()
+    motionRef.current = { offset: scrollOffset, time: now }
+    const speed = Math.abs(scrollOffset - offset) / Math.max(1, now - time)
+    if (speed <= viewportSize / FAST_VIEWPORT_MS) return
+
+    setScrollingFast(true)
+    if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current)
+    settleTimerRef.current = window.setTimeout(() => {
+      settleTimerRef.current = null
+      setScrollingFast(false)
+    }, SETTLE_MS)
+  }
+
   const flushScrollState = () => {
     frameRef.current = null
     const scrollOffset = pendingScrollOffsetRef.current
     if (!layout) return
+    trackSpeed(scrollOffset, layout.viewportSize)
 
     const nextIndex = getComicStripCurrentIndex(layout, scrollOffset)
     if (nextIndex !== currentIndexRef.current) {
@@ -86,12 +115,11 @@ export function useComicStrip({
       onCurrentIndexChangeRef.current?.(nextIndex)
     }
 
-    const nextRange = getVisibleRange(
-      layout,
-      scrollOffset,
-      directionRef.current,
+    const nextRange = mergeVisibleRange(
+      visibleRangeRef.current,
+      getVisibleRange(layout, scrollOffset, directionRef.current),
     )
-    if (shouldUpdateVisibleRange(visibleRangeRef.current, nextRange)) {
+    if (nextRange) {
       visibleRangeRef.current = nextRange
       setVisibleRange(nextRange)
     }
@@ -139,6 +167,7 @@ export function useComicStrip({
     // Reading goes on forward from wherever a jump lands, even a jump back.
     pendingScrollOffsetRef.current = targetOffset
     directionRef.current = 1
+    resetMotion(targetOffset)
     setScrollOffset(container, orientation, targetOffset)
 
     const nextRange = getVisibleRange(
@@ -238,6 +267,7 @@ export function useComicStrip({
     }
 
     pendingScrollOffsetRef.current = targetOffset
+    resetMotion(targetOffset)
     setScrollOffset(container, orientation, targetOffset)
 
     const nextRange = getVisibleRange(
@@ -260,6 +290,7 @@ export function useComicStrip({
     () => () => {
       if (frameRef.current !== null) cancelAnimationFrame(frameRef.current)
       if (stepTimerRef.current !== null) clearTimeout(stepTimerRef.current)
+      if (settleTimerRef.current !== null) clearTimeout(settleTimerRef.current)
     },
     [],
   )
@@ -272,5 +303,7 @@ export function useComicStrip({
     layout,
     onScroll,
     visibleRange,
+    // Pages passing by meanwhile don't request their originals.
+    scrollingFast,
   }
 }

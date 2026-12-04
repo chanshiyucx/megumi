@@ -45,6 +45,7 @@ export function ComicPanel({
     previewIndex,
     setPreviewIndex,
     previewActive,
+    stripVisible,
     jumpTo,
     trackStripIndex,
     setHoveredIndex,
@@ -153,6 +154,7 @@ export function ComicPanel({
         <ComicStrip
           key={comicId}
           ref={stripRef}
+          active={stripVisible}
           className="h-0 flex-auto"
           comicId={comicId}
           images={images}

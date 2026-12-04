@@ -12,6 +12,7 @@ import { usePressGestures } from '@/hooks/use-press-gestures'
 import { SHORTCUTS } from '@/lib/shortcuts'
 import type { Image, ImageTagWriter } from '@/types/library'
 import { SingleImage } from './comic-image'
+import { scheduleOriginal } from './lib/original-queue'
 
 const SWIPE_THRESHOLD = 50
 const WHEEL_THRESHOLD = 60
@@ -155,16 +156,32 @@ function ImagePreview({
     }
   }, [])
 
-  // Preload two pages ahead and one back, thumbnails first.
+  // Neighbors' thumbnails load at once; their originals queue behind the
+  // current one. Flipping on or closing drops the ones not started yet; the
+  // started ones finish (the next page may be one) without holding a slot.
   useEffect(() => {
-    if (index < 0) return
-    const neighbors = [images[index + 1], images[index + 2], images[index - 1]]
-    for (const key of ['thumbnail', 'url'] as const) {
-      for (const neighbor of neighbors) {
-        if (!neighbor) continue
+    const neighbors = [images[index + 1], images[index - 1], images[index + 2]]
+    const cancels: (() => void)[] = []
+    neighbors.forEach((neighbor, rank) => {
+      if (!neighbor) return
+      new window.Image().src = neighbor.thumbnail
+      let started = false
+      const job = scheduleOriginal(false, rank, () => {
+        started = true
         const img = new window.Image()
-        img.src = neighbor[key]
-      }
+        // Always async, so `job` is assigned by then.
+        img.onload = img.onerror = () => {
+          job.finish()
+        }
+        img.src = neighbor.url
+      })
+      cancels.push(() => {
+        if (started) job.update(false, Infinity)
+        else job.finish()
+      })
+    })
+    return () => {
+      for (const cancel of cancels) cancel()
     }
   }, [index, images])
 

@@ -31,7 +31,6 @@ export interface ComicStripLayout {
 export interface VisibleRange {
   start: number
   end: number
-  // The pages in view when the range was taken: their images load first.
   inViewStart: number
   inViewEnd: number
 }
@@ -225,13 +224,31 @@ export function getVisibleRange(
   return { start, end, inViewStart, inViewEnd }
 }
 
-export function shouldUpdateVisibleRange(
+/**
+ * The range to render after a scroll, or null to keep the current one. Mounted
+ * pages only change when the range grows; the pages in view always follow.
+ */
+export function mergeVisibleRange(
   currentRange: VisibleRange,
   nextRange: VisibleRange,
-) {
-  return (
-    nextRange.start < currentRange.start || nextRange.end > currentRange.end
-  )
+): VisibleRange | null {
+  if (
+    nextRange.start < currentRange.start ||
+    nextRange.end > currentRange.end
+  ) {
+    return nextRange
+  }
+  if (
+    nextRange.inViewStart === currentRange.inViewStart &&
+    nextRange.inViewEnd === currentRange.inViewEnd
+  ) {
+    return null
+  }
+  return {
+    ...currentRange,
+    inViewStart: nextRange.inViewStart,
+    inViewEnd: nextRange.inViewEnd,
+  }
 }
 
 /**

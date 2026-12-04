@@ -294,6 +294,7 @@ export function useComicReadingSession({
     previewIndex,
     setPreviewIndex,
     previewActive,
+    stripVisible,
     jumpTo,
     trackStripIndex,
     setHoveredIndex,

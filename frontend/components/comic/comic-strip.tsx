@@ -5,7 +5,7 @@ import { cn } from '@/lib/style'
 import type { Image, ImageTagWriter } from '@/types/library'
 import { ScrollImage } from './comic-image'
 import { useComicStrip } from './hooks/use-comic-strip'
-import type { ComicStripOrientation } from './lib/strip-layout'
+import type { ComicStripOrientation, VisibleRange } from './lib/strip-layout'
 
 export interface ComicStripHandle {
   // Last reported page, or the jump target.
@@ -16,6 +16,9 @@ export interface ComicStripHandle {
 
 interface ComicStripProps {
   ref?: Ref<ComicStripHandle>
+  // On screen (front tab, or uncovered library): only then do its originals
+  // load, so a hidden strip can't hold up the visible one's.
+  active?: boolean
   comicId: string
   images: Image[]
   initialIndex?: number
@@ -34,14 +37,19 @@ interface StripPageProps {
   start: number
   width: number
   height: number
-  // In view: its image loads ahead of the pages preloaded around it.
-  inView: boolean
+  urgent: boolean
+  rank: number
   onHover?: (index: number | null) => void
   onTags: ImageTagWriter
 }
 
-// Explicit memo: a range change rebuilds the list; on-screen pages shouldn't
-// re-render.
+// Pages ahead preload first; the nearest page behind comes after two ahead.
+function preloadRank(index: number, range: VisibleRange) {
+  if (index > range.inViewEnd) return index - range.inViewEnd
+  if (index < range.inViewStart) return range.inViewStart - index + 2
+  return 0
+}
+
 const StripPage = memo(function StripPage({
   comicId,
   image,
@@ -49,7 +57,8 @@ const StripPage = memo(function StripPage({
   start,
   width,
   height,
-  inView,
+  urgent,
+  rank,
   onHover,
   onTags,
 }: StripPageProps) {
@@ -73,7 +82,8 @@ const StripPage = memo(function StripPage({
         comicId={comicId}
         image={image}
         className="h-full w-full"
-        fetchPriority={inView ? 'high' : 'low'}
+        urgent={urgent}
+        rank={rank}
         onTags={onTags}
       />
     </div>
@@ -82,6 +92,7 @@ const StripPage = memo(function StripPage({
 
 export function ComicStrip({
   ref,
+  active = true,
   comicId,
   images,
   initialIndex = 0,
@@ -101,12 +112,16 @@ export function ComicStrip({
     layout,
     onScroll,
     visibleRange,
+    scrollingFast,
   } = useComicStrip({
     images,
     initialIndex,
     orientation,
     onCurrentIndexChange,
   })
+
+  // Hidden, or flying past pages it may skip: no original starts.
+  const canLoad = active && !scrollingFast
 
   useImperativeHandle(ref, () => ({ currentIndex, jumpTo, step }), [
     currentIndex,
@@ -174,9 +189,13 @@ export function ComicStrip({
                   start={page.start}
                   width={page.width}
                   height={page.height}
-                  inView={
+                  urgent={
+                    canLoad &&
                     page.index >= visibleRange.inViewStart &&
                     page.index <= visibleRange.inViewEnd
+                  }
+                  rank={
+                    canLoad ? preloadRank(page.index, visibleRange) : Infinity
                   }
                   onHover={onHover}
                   onTags={onTags}

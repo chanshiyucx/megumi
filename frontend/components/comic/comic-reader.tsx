@@ -135,6 +135,7 @@ export function ComicReader({ comicId }: ComicReaderProps) {
     previewIndex,
     setPreviewIndex,
     previewActive,
+    stripVisible,
     jumpTo,
     trackStripIndex,
     setHoveredIndex,
@@ -212,6 +213,7 @@ export function ComicReader({ comicId }: ComicReaderProps) {
         <ComicStrip
           key={comicId}
           ref={stripRef}
+          active={stripVisible}
           className="h-full w-full"
           comicId={comicId}
           images={images}

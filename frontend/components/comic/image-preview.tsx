@@ -123,8 +123,7 @@ function ImagePreview({
     }, WHEEL_IDLE_MS)
     if (wheel.flipped) {
       const swipingAgain =
-        wheel.trough <= wheel.peak / 2 &&
-        step >= wheel.trough * 2 + WHEEL_RISE
+        wheel.trough <= wheel.peak / 2 && step >= wheel.trough * 2 + WHEEL_RISE
       if (!swipingAgain) {
         if (step > wheel.peak) {
           wheel.peak = step

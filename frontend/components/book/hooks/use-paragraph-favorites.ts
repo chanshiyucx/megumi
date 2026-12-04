@@ -144,8 +144,7 @@ export function useParagraphFavorites(
     )
   }
 
-  const lineOf = (paragraphId: string) =>
-    matches.get(paragraphId)?.lineIndex
+  const lineOf = (paragraphId: string) => matches.get(paragraphId)?.lineIndex
 
   return {
     ready: status === 'ready' && Boolean(index),

@@ -1,9 +1,6 @@
 import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
-import {
-  queueRemoteTabMutation,
-  type RemoteTabs,
-} from '@/lib/remote-tabs'
+import { queueRemoteTabMutation, type RemoteTabs } from '@/lib/remote-tabs'
 import type { LibraryType } from '@/types/library'
 
 export interface Tab {

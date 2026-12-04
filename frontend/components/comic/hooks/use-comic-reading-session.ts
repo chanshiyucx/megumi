@@ -6,7 +6,6 @@ import {
   useState,
   type RefObject,
 } from 'react'
-import type { ComicStripHandle } from '../comic-strip'
 import { createComicProgress } from '@/lib/progress'
 import { SHORTCUTS, shouldIgnoreShortcut } from '@/lib/shortcuts'
 import { useLibraryStore } from '@/store/library'
@@ -19,6 +18,7 @@ import {
   type FileTags,
   type Image,
 } from '@/types/library'
+import type { ComicStripHandle } from '../comic-strip'
 
 const EMPTY_ARRAY: Image[] = []
 

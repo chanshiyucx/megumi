@@ -269,11 +269,7 @@ function getStepOffset(
       )
     }
     if (direction < 0 && current.start < offset - EDGE_SLOP) {
-      return clamp(
-        Math.max(offset - viewportSize, current.start),
-        0,
-        maxOffset,
-      )
+      return clamp(Math.max(offset - viewportSize, current.start), 0, maxOffset)
     }
     const page =
       direction > 0
@@ -581,12 +577,7 @@ export function useComicStrip({
         ? prev
         : nextRange,
     )
-  }, [
-    images.length,
-    layoutRestoreKey,
-    maxRenderedPages,
-    orientation,
-  ])
+  }, [images.length, layoutRestoreKey, maxRenderedPages, orientation])
 
   useEffect(
     () => () => {

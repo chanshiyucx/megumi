@@ -1,5 +1,12 @@
-import type { Author, Book, Comic, Image, Library, Video } from '@/types/library'
 import { chapterTagId, fetchRemoteTags, type RemoteTags } from '@/lib/tags'
+import type {
+  Author,
+  Book,
+  Comic,
+  Image,
+  Library,
+  Video,
+} from '@/types/library'
 
 interface PageManifest {
   key: string
@@ -109,10 +116,7 @@ export interface RemoteBookSource {
   title: string
 }
 
-function assetUrl(
-  manifestUrl: string,
-  key: string,
-) {
+function assetUrl(manifestUrl: string, key: string) {
   const encodedKey = key.split('/').map(encodeURIComponent).join('/')
   return new URL(encodedKey, manifestUrl).toString()
 }
@@ -316,8 +320,7 @@ export async function fetchRemoteBookChapters(
   return book.chapters.map((chapter) => ({
     ...chapter,
     starred: Boolean(
-      resolvedTags.chapters[chapterTagId(source.title, chapter.title)]
-        ?.starred,
+      resolvedTags.chapters[chapterTagId(source.title, chapter.title)]?.starred,
     ),
   }))
 }
@@ -337,11 +340,7 @@ export async function fetchRemoteComicImages(
   const comic = (await response.json()) as ComicManifest
   return comic.pages.map<Image>((page, index) => ({
     path: page.key,
-    url: versionedAssetUrl(
-      source.manifestUrl,
-      page.key,
-      page.mtimeMs,
-    ),
+    url: versionedAssetUrl(source.manifestUrl, page.key, page.mtimeMs),
     thumbnail: versionedAssetUrl(
       source.manifestUrl,
       page.thumbnailKey,

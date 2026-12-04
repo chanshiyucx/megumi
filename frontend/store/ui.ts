@@ -104,7 +104,10 @@ export function initializeThemeSync() {
   } else {
     applyTheme(sanitizedTheme)
   }
-  const unsubscribeTheme = useUIStore.subscribe((state) => state.theme, applyTheme)
+  const unsubscribeTheme = useUIStore.subscribe(
+    (state) => state.theme,
+    applyTheme,
+  )
 
   cleanupThemeSync = () => {
     unsubscribeTheme()

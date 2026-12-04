@@ -92,7 +92,9 @@ export function VideoPlayer({
         onClick={togglePlayback}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
-        onTimeUpdate={(event) => setCurrentTime(event.currentTarget.currentTime)}
+        onTimeUpdate={(event) =>
+          setCurrentTime(event.currentTarget.currentTime)
+        }
         onLoadedMetadata={(event) => {
           if (Number.isFinite(event.currentTarget.duration)) {
             setDuration(event.currentTarget.duration)

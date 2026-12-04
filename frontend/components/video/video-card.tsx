@@ -18,7 +18,12 @@ interface VideoCardProps {
   onTags: (id: string, tags: FileTags) => Promise<void>
 }
 
-export function VideoCard({ video, isSelected, onClick, onTags }: VideoCardProps) {
+export function VideoCard({
+  video,
+  isSelected,
+  onClick,
+  onTags,
+}: VideoCardProps) {
   return (
     <GridItem
       title={video.title}

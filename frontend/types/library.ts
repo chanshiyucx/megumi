@@ -6,10 +6,7 @@ export const LibraryType = {
 
 export type LibraryType = (typeof LibraryType)[keyof typeof LibraryType]
 
-export type ComicLibrarySortMode =
-  | 'created-asc'
-  | 'created-desc'
-  | 'title'
+export type ComicLibrarySortMode = 'created-asc' | 'created-desc' | 'title'
 
 export interface Library {
   id: string
@@ -30,12 +27,7 @@ export interface LibraryNavStatus {
 export const FAVORITES_LIBRARY_ID = '__favorites__'
 
 export type FavoriteCategory =
-  | 'comic'
-  | 'image'
-  | 'book'
-  | 'chapter'
-  | 'paragraph'
-  | 'video'
+  'comic' | 'image' | 'book' | 'chapter' | 'paragraph' | 'video'
 
 /** What the favorites view has selected in each category (device-local). */
 export interface FavoritesNavStatus {

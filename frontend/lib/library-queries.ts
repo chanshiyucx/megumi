@@ -1,9 +1,4 @@
-import type {
-  Book,
-  Comic,
-  ComicLibrarySortMode,
-  Video,
-} from '@/types/library'
+import type { Book, Comic, ComicLibrarySortMode, Video } from '@/types/library'
 
 const titleCollator = new Intl.Collator(undefined, {
   numeric: true,
@@ -40,11 +35,7 @@ function compareTagPriority(a: TaggedItem, b: TaggedItem) {
   return 0
 }
 
-function compareComicOrder(
-  a: Comic,
-  b: Comic,
-  sortMode: ComicLibrarySortMode,
-) {
+function compareComicOrder(a: Comic, b: Comic, sortMode: ComicLibrarySortMode) {
   const tagPriority = compareTagPriority(a, b)
   if (tagPriority !== 0) return tagPriority
 

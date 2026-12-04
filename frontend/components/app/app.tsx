@@ -1,14 +1,14 @@
 'use client'
 
-import { useEffect, useEffectEvent } from 'react'
 import { RefreshCw } from 'lucide-react'
-import { AppLayout } from './app-layout'
+import { useEffect, useEffectEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useLibraryStore } from '@/store/library'
 import { useParagraphsStore } from '@/store/paragraphs'
 import { initializeProgressSync } from '@/store/progress'
 import { initializeThemeSync } from '@/store/ui'
+import { AppLayout } from './app-layout'
 
 const AUTO_REFRESH_MIN_INTERVAL_MS = 60_000
 
@@ -70,10 +70,7 @@ export function App() {
     return (
       <div className="bg-surface text-subtle flex h-dvh w-screen flex-col items-center justify-center gap-3 p-6 text-center">
         <p className="max-w-lg text-sm">{loadError}</p>
-        <Button
-          className="gap-2 px-3"
-          onClick={() => void hydrate()}
-        >
+        <Button className="gap-2 px-3" onClick={() => void hydrate()}>
           <RefreshCw className="h-4 w-4" />
           重试
         </Button>

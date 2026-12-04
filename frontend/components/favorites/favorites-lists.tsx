@@ -1,11 +1,19 @@
 import { Book as BookIcon, Star } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { VirtuosoGrid } from 'react-virtuoso'
-import { Button } from '@/components/ui/button'
-import { COVER_GRID_CLASS } from '@/components/media-card/grid-item'
+import { ComicCard } from '@/components/comic/comic-card'
 import { GridImage } from '@/components/comic/comic-image'
+import { COVER_GRID_CLASS } from '@/components/media-card/grid-item'
+import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
+import { VideoCard } from '@/components/video/video-card'
+import { chapterFavoriteKey } from '@/lib/favorites'
+import { cn } from '@/lib/style'
+import { useLibraryStore } from '@/store/library'
+import { useParagraphsStore } from '@/store/paragraphs'
+import { useProgressStore } from '@/store/progress'
+import type { Book, Chapter, Comic, Image, Video } from '@/types/library'
 import type { FavoritesLoadState } from './hooks/use-favorites'
 import type {
   FavoriteChapterGroup,
@@ -13,14 +21,6 @@ import type {
   FavoriteParagraphBlock,
   FavoriteParagraphGroup,
 } from './lib/select-favorites'
-import { chapterFavoriteKey } from '@/lib/favorites'
-import { cn } from '@/lib/style'
-import { useLibraryStore } from '@/store/library'
-import { useParagraphsStore } from '@/store/paragraphs'
-import { useProgressStore } from '@/store/progress'
-import type { Book, Chapter, Comic, Image, Video } from '@/types/library'
-import { ComicCard } from '@/components/comic/comic-card'
-import { VideoCard } from '@/components/video/video-card'
 
 function ListStatus({
   hasItems,

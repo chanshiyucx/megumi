@@ -5,10 +5,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import type { BookTextHandle } from '../book-text'
-import { useParagraphFavorites } from './use-paragraph-favorites'
 import { createBookProgress } from '@/lib/progress'
-import { parseBook } from '../lib/load-book'
 import { SHORTCUTS, shouldIgnoreShortcut } from '@/lib/shortcuts'
 import { useLibraryStore } from '@/store/library'
 import { useProgressStore, watchProgress } from '@/store/progress'
@@ -19,6 +16,9 @@ import {
   type Chapter,
   type JumpRequest,
 } from '@/types/library'
+import type { BookTextHandle } from '../book-text'
+import { parseBook } from '../lib/load-book'
+import { useParagraphFavorites } from './use-paragraph-favorites'
 
 const EMPTY_LINES: string[] = []
 

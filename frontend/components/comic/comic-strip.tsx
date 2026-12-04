@@ -1,13 +1,13 @@
 import { forwardRef, memo, useImperativeHandle } from 'react'
-import { ScrollImage } from './comic-image'
 import { useStarBurst } from '@/components/media-card/star-burst'
+import { usePressGestures, type Press } from '@/hooks/use-press-gestures'
+import { cn } from '@/lib/style'
+import type { FileTags, Image } from '@/types/library'
+import { ScrollImage } from './comic-image'
 import {
   useComicStrip,
   type ComicStripOrientation,
 } from './hooks/use-comic-strip'
-import { usePressGestures, type Press } from '@/hooks/use-press-gestures'
-import { cn } from '@/lib/style'
-import type { FileTags, Image } from '@/types/library'
 
 export interface ComicStripHandle {
   // Last reported page, or the jump target.

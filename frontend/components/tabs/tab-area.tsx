@@ -26,7 +26,8 @@ function TabContent({ tab, isActive, isImmersive }: TabContentProps) {
       className={cn(
         'bg-surface fixed inset-0 z-100',
         // Not display: none; content-visibility keeps layout and scroll.
-        !isActive && 'pointer-events-none invisible [content-visibility:hidden]',
+        !isActive &&
+          'pointer-events-none invisible [content-visibility:hidden]',
         isImmersive ? 'top-0' : 'top-8',
       )}
     >

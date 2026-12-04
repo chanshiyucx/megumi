@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import {
-  selectFavorites,
-  type FavoriteParagraphBlock,
-} from '../lib/select-favorites'
 import type { ParagraphFavorite } from '@/lib/remote-paragraphs'
 import { useLibraryStore } from '@/store/library'
 import { useParagraphsStore } from '@/store/paragraphs'
 import type { ComicImageStatus, FavoriteCategory } from '@/types/library'
+import {
+  selectFavorites,
+  type FavoriteParagraphBlock,
+} from '../lib/select-favorites'
 
 const NO_RETAINED: ReadonlySet<string> = new Set()
 const NO_REMOVED: Record<string, ParagraphFavorite> = {}

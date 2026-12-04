@@ -62,7 +62,9 @@ export async function fetchRemoteTags(): Promise<RemoteTags> {
   return normalizeTags(await response.json())
 }
 
-export async function patchRemoteTags(request: PatchTagsRequest): Promise<void> {
+export async function patchRemoteTags(
+  request: PatchTagsRequest,
+): Promise<void> {
   const baseUrl = tagsApiUrl()
   if (!baseUrl) {
     throw new Error('NEXT_PUBLIC_MEGUMI_TAGS_API_URL is not configured')

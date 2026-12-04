@@ -1,23 +1,18 @@
 import { SquareMenu, Star, Trash2 } from 'lucide-react'
-import {
-  useEffect,
-  useRef,
-  useState,
-  type TransitionEvent,
-} from 'react'
+import { useEffect, useRef, useState, type TransitionEvent } from 'react'
 import { Button } from '@/components/ui/button'
-import { ComicStrip, type ComicStripHandle } from './comic-strip'
-import { GridImage } from './comic-image'
-import { ImagePreviewOverlay } from './image-preview'
 import { RemoteProgressPrompt } from '@/components/ui/remote-progress-prompt'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
 import { useClickOutside } from '@/hooks/use-click-outside'
-import { useComicReadingSession } from './hooks/use-comic-reading-session'
 import { useIsPhone } from '@/hooks/use-is-phone'
 import { cn } from '@/lib/style'
 import { useUIStore } from '@/store/ui'
 import type { ComicImageStatus, Image } from '@/types/library'
+import { GridImage } from './comic-image'
+import { ComicStrip, type ComicStripHandle } from './comic-strip'
+import { useComicReadingSession } from './hooks/use-comic-reading-session'
+import { ImagePreviewOverlay } from './image-preview'
 
 interface TableOfContentsProps {
   comicId: string

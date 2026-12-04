@@ -29,10 +29,7 @@ interface TagRevealOptions {
  * Tag reveal for a thumbnail: returns `open` for its tag controls and the
  * `gestures` to spread on it, attached through `ref`.
  */
-export function useTagReveal({
-  onTap,
-  reveal = false,
-}: TagRevealOptions) {
+export function useTagReveal({ onTap, reveal = false }: TagRevealOptions) {
   const ref = useRef<HTMLElement>(null)
   const [pressed, setPressed] = useState(false)
   const { hovered, hoverProps } = useMouseHover()

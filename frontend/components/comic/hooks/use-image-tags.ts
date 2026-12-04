@@ -13,8 +13,7 @@ export function useImageTags(
   onTags: TagWriter | undefined,
 ) {
   const { hovered, hoverProps } = useMouseHover()
-  const setTag = (tags: FileTags) =>
-    void onTags?.(comicId, image.path, tags)
+  const setTag = (tags: FileTags) => void onTags?.(comicId, image.path, tags)
 
   return {
     hoverProps,

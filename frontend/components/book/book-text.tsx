@@ -1,15 +1,15 @@
 import {
-  type Ref,
   useEffect,
   useEffectEvent,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
+  type Ref,
 } from 'react'
 import type { Chapter } from '@/types/library'
 import { BookLine, parseBookImageFilename } from './book-line'
-import { type FavoriteMarker, FavoriteRail } from './favorite-rail'
+import { FavoriteRail, type FavoriteMarker } from './favorite-rail'
 import { useParagraphSelection } from './hooks/use-paragraph-selection'
 import { ParagraphFavoriteButton } from './paragraph-favorite-button'
 
@@ -115,7 +115,9 @@ export function BookText({
     if (!scroller) return
     const scrollbarWidth = scroller.offsetWidth - scroller.clientWidth
     setRailRight(
-      scrollbarWidth > 0 ? scrollbarWidth + 1 : OVERLAY_SCROLLBAR_RAIL_OFFSET_PX,
+      scrollbarWidth > 0
+        ? scrollbarWidth + 1
+        : OVERLAY_SCROLLBAR_RAIL_OFFSET_PX,
     )
   }, [])
 
@@ -178,7 +180,7 @@ export function BookText({
 
     // One dot per run of consecutive favorited paragraphs.
     const sorted = [...starredLines].sort((a, b) => a - b)
-    for (let i = 0; i < sorted.length; ) {
+    for (let i = 0; i < sorted.length;) {
       const start = sorted[i]
       let end = start
       while (sorted[i + 1] === end + 1) {
@@ -201,7 +203,10 @@ export function BookText({
   }
 
   return (
-    <div ref={contentRef} className="book-reader-content relative min-h-0 flex-1">
+    <div
+      ref={contentRef}
+      className="book-reader-content relative min-h-0 flex-1"
+    >
       <div ref={scrollerRef} className="relative h-full overflow-y-auto">
         <div ref={textRef} className="py-16">
           {lines.map((line, index) => (

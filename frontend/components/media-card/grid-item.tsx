@@ -1,9 +1,9 @@
 import { type MouseEvent } from 'react'
 import { Button } from '@/components/ui/button'
-import { TagOverlay } from './tag-overlay'
-import { useTagReveal } from './hooks/use-tag-reveal'
 import { cn } from '@/lib/style'
 import type { ComicProgress } from '@/types/library'
+import { useTagReveal } from './hooks/use-tag-reveal'
+import { TagOverlay } from './tag-overlay'
 
 // Three columns on iPad, four on desktop; phones fit as many 128px as possible.
 export const COVER_GRID_CLASS =

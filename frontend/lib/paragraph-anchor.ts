@@ -176,8 +176,14 @@ function fuzzyRange(
     const end = book.chapters[nearest.i + 1]?.lineIndex ?? total
     return [start, end] as const
   }
-  const window = Math.max(MIN_FUZZY_WINDOW, Math.round(total * FUZZY_WINDOW_RATIO))
-  return [Math.max(0, expected - window), Math.min(total, expected + window)] as const
+  const window = Math.max(
+    MIN_FUZZY_WINDOW,
+    Math.round(total * FUZZY_WINDOW_RATIO),
+  )
+  return [
+    Math.max(0, expected - window),
+    Math.min(total, expected + window),
+  ] as const
 }
 
 function fuzzyMatch(

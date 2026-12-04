@@ -1,6 +1,6 @@
+import { cn } from '@/lib/style'
 import { TagButton } from './tag-button'
 import { TagIcon } from './tag-icon'
-import { cn } from '@/lib/style'
 
 interface TagOverlayProps {
   open: boolean

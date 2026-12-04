@@ -1,19 +1,19 @@
 import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
 import {
-  fetchRemoteCatalog,
-  fetchRemoteBookChapters,
-  fetchRemoteComicImages,
-  type RemoteCatalog,
-  type RemoteBookSource,
-  type RemoteComicSource,
-} from '@/lib/manifest'
-import {
   bookIdForChapterKey,
   collectFavoriteChapterBookIds,
   collectFavoriteImageComicIds,
   comicIdForImageKey,
 } from '@/lib/favorites'
+import {
+  fetchRemoteBookChapters,
+  fetchRemoteCatalog,
+  fetchRemoteComicImages,
+  type RemoteBookSource,
+  type RemoteCatalog,
+  type RemoteComicSource,
+} from '@/lib/manifest'
 import { fetchRemoteTabs } from '@/lib/remote-tabs'
 import {
   applyFileTags,
@@ -28,12 +28,8 @@ import {
 } from '@/lib/tag-actions'
 import type { RemoteTags } from '@/lib/tags'
 import { useParagraphsStore } from '@/store/paragraphs'
+import { hydrateTabsFromRemote, useTabsStore, type Tab } from '@/store/tabs'
 import { useUIStore } from '@/store/ui'
-import {
-  hydrateTabsFromRemote,
-  useTabsStore,
-  type Tab,
-} from '@/store/tabs'
 import {
   FAVORITES_LIBRARY_ID,
   type Author,
@@ -263,9 +259,7 @@ function buildMaps(
   for (const book of catalog.books) {
     const previousStatus = previous.bookChapterStatus[book.id] ?? 'idle'
     bookChapterStatus[book.id] =
-      invalidateDetails && previousStatus !== 'idle'
-        ? 'idle'
-        : previousStatus
+      invalidateDetails && previousStatus !== 'idle' ? 'idle' : previousStatus
   }
 
   return {
@@ -420,12 +414,7 @@ export const useLibraryStore = create<LibraryState>()(
           }
           if (remoteTabs) {
             hydrateTabsFromRemote(remoteTabs, (tabId) =>
-              resolveTabForCatalog(
-                tabId,
-                maps.comics,
-                maps.books,
-                maps.videos,
-              ),
+              resolveTabForCatalog(tabId, maps.comics, maps.books, maps.videos),
             )
           }
         } catch (error) {
@@ -473,7 +462,10 @@ export const useLibraryStore = create<LibraryState>()(
       })
       writeStoredLibraryOrder(nextOrder)
     },
-    getBookChapters: async (bookId, { force = false }: ResourceLoadOptions = {}) => {
+    getBookChapters: async (
+      bookId,
+      { force = false }: ResourceLoadOptions = {},
+    ) => {
       const book = get().books[bookId]
       const source = get().bookSources[bookId]
       if (!book || !source) return []
@@ -595,7 +587,10 @@ export const useLibraryStore = create<LibraryState>()(
               (item) => item.path === imageKey,
             )
             if (image) applyFileTags(image, tags)
-            if (tags.starred && !state.favoriteImageComicIds.includes(comicId)) {
+            if (
+              tags.starred &&
+              !state.favoriteImageComicIds.includes(comicId)
+            ) {
               state.favoriteImageComicIds.push(comicId)
             }
           }),
@@ -627,7 +622,10 @@ export const useLibraryStore = create<LibraryState>()(
               (item) => item.lineIndex === lineIndex,
             )
             if (chapter) applyFileTags(chapter, tags)
-            if (tags.starred && !state.favoriteChapterBookIds.includes(bookId)) {
+            if (
+              tags.starred &&
+              !state.favoriteChapterBookIds.includes(bookId)
+            ) {
               state.favoriteChapterBookIds.push(bookId)
             }
           }),
@@ -642,7 +640,10 @@ export const useLibraryStore = create<LibraryState>()(
       })
     },
 
-    getComicImages: async (comicId, { force = false }: ResourceLoadOptions = {}) => {
+    getComicImages: async (
+      comicId,
+      { force = false }: ResourceLoadOptions = {},
+    ) => {
       const item = get().comicImages[comicId]
       const source = get().comicSources[comicId]
       if (!item || !source) return []

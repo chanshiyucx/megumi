@@ -2,14 +2,14 @@ import { Grid2x2, Rows2, Star, StepForward, Trash2 } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { VirtuosoGrid } from 'react-virtuoso'
 import { Button } from '@/components/ui/button'
-import { ComicStrip, type ComicStripHandle } from './comic-strip'
-import { GridImage } from './comic-image'
-import { ImagePreviewOverlay } from './image-preview'
 import { RemoteProgressPrompt } from '@/components/ui/remote-progress-prompt'
-import { useComicReadingSession } from './hooks/use-comic-reading-session'
 import { cn } from '@/lib/style'
 import { useUIStore } from '@/store/ui'
 import type { Image, JumpRequest } from '@/types/library'
+import { GridImage } from './comic-image'
+import { ComicStrip, type ComicStripHandle } from './comic-strip'
+import { useComicReadingSession } from './hooks/use-comic-reading-session'
+import { ImagePreviewOverlay } from './image-preview'
 
 interface ComicPanelProps {
   comicId: string

@@ -1,4 +1,4 @@
-import { useMouseHover } from '@/hooks/use-tag-reveal'
+import { useMouseHover } from '@/components/media-card/hooks/use-tag-reveal'
 import type { FileTags, Image } from '@/types/library'
 
 type TagWriter = (id: string, imageKey: string, tags: FileTags) => Promise<void>

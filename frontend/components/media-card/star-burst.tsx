@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { TagIcon } from '@/components/ui/tag-icon'
+import { TagIcon } from './tag-icon'
 
 interface Burst {
   id: number

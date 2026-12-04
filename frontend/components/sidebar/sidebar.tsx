@@ -13,7 +13,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { BookImage, Clapperboard, LibraryBig, Star } from "lucide-react";
-import { ThemeSwitcher } from "@/components/layout/theme-switcher";
+import { ThemeSwitcher } from "./theme-switcher";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { usePanelNav } from "@/hooks/use-panel-nav";

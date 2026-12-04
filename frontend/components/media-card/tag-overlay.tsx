@@ -1,5 +1,5 @@
-import { TagButton } from '@/components/ui/tag-button'
-import { TagIcon } from '@/components/ui/tag-icon'
+import { TagButton } from './tag-button'
+import { TagIcon } from './tag-icon'
 import { cn } from '@/lib/style'
 
 interface TagOverlayProps {

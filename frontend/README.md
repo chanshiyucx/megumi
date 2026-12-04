@@ -4,7 +4,7 @@ Next.js App Router shell for the Eriri reader frontend. The runtime UI modules
 from `/Users/xin/Developer/shiyu/eriri/src` are migrated directly into this
 project:
 
-- `components/layout` and `components/ui`
+- `components`
 - `hooks`
 - `store`
 - `lib`
@@ -53,5 +53,15 @@ pnpm install
 pnpm dev
 ```
 
-The reader UI starts from `app/page.tsx`, which renders the migrated
-`components/app.tsx` client entry.
+The reader UI starts from `app/page.tsx`, which renders the
+`components/app/app.tsx` client entry.
+
+## Code layout
+
+`components/` is grouped by feature: `app` (shell), `sidebar`, `tabs`, `book`,
+`comic`, `video`, `favorites`, and `media-card` (the tagged cover card shared by
+the libraries). A hook or helper used by one feature lives in that feature's
+`hooks/` or `lib/` folder and is imported relatively. Only code shared across
+features stays at the top level: `components/ui` for generic primitives,
+`hooks/` for generic hooks, and `lib/`, `store/` and `types/` for domain logic
+and state.

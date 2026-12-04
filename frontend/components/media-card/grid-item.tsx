@@ -1,7 +1,7 @@
 import { type MouseEvent } from 'react'
 import { Button } from '@/components/ui/button'
-import { TagOverlay } from '@/components/ui/tag-overlay'
-import { useTagReveal } from '@/hooks/use-tag-reveal'
+import { TagOverlay } from './tag-overlay'
+import { useTagReveal } from './hooks/use-tag-reveal'
 import { cn } from '@/lib/style'
 import type { ComicProgress } from '@/types/library'
 

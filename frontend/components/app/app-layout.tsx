@@ -1,8 +1,8 @@
 import { useTabsStore } from '@/store/tabs'
 import { LibraryArea } from './library-area'
-import { Sidebar } from './sidebar'
-import { TabArea } from './tab-area'
-import { TabNav } from './tab-nav'
+import { Sidebar } from '@/components/sidebar/sidebar'
+import { TabArea } from '@/components/tabs/tab-area'
+import { TabNav } from '@/components/tabs/tab-nav'
 
 export function AppLayout() {
   const hasActiveTab = useTabsStore((state) => Boolean(state.activeTab))

@@ -5,10 +5,10 @@ import {
   useRef,
   useState,
 } from 'react'
-import type { BookTextHandle } from '@/components/layout/book-reader'
-import { useParagraphFavorites } from '@/hooks/use-paragraph-favorites'
+import type { BookTextHandle } from '../book-reader'
+import { useParagraphFavorites } from './use-paragraph-favorites'
 import { createBookProgress } from '@/lib/progress'
-import { parseBook } from '@/lib/scanner'
+import { parseBook } from '../lib/load-book'
 import { SHORTCUTS, shouldIgnoreShortcut } from '@/lib/shortcuts'
 import { useLibraryStore } from '@/store/library'
 import { useProgressStore, watchProgress } from '@/store/progress'

@@ -1,10 +1,10 @@
 import { forwardRef, memo, useImperativeHandle } from 'react'
-import { ScrollImage } from '@/components/ui/image-view'
-import { useStarBurst } from '@/components/ui/star-burst'
+import { ScrollImage } from './image-view'
+import { useStarBurst } from '@/components/media-card/star-burst'
 import {
   useComicStrip,
   type ComicStripOrientation,
-} from '@/hooks/use-comic-strip'
+} from './hooks/use-comic-strip'
 import { usePressGestures, type Press } from '@/hooks/use-press-gestures'
 import { cn } from '@/lib/style'
 import type { FileTags, Image } from '@/types/library'

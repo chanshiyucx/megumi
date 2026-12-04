@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
-import { useFavorites } from '@/hooks/use-favorites'
+import { useFavorites } from './hooks/use-favorites'
 import { usePanelNav } from '@/hooks/use-panel-nav'
 import {
   bookIdForChapterKey,
@@ -14,8 +14,8 @@ import type {
   FavoritesNavStatus,
   JumpRequest,
 } from '@/types/library'
-import { BookReader } from './book-reader'
-import { ComicPanel } from './comic-panel'
+import { BookReader } from '@/components/book/book-reader'
+import { ComicPanel } from '@/components/comic/comic-panel'
 import {
   FavoriteBooks,
   FavoriteChapters,
@@ -24,7 +24,7 @@ import {
   FavoriteParagraphs,
   FavoriteVideos,
 } from './favorites-lists'
-import { VideoPanel } from './video-panel'
+import { VideoPanel } from '@/components/video/video-panel'
 
 const CATEGORIES: { key: FavoriteCategory; label: string }[] = [
   { key: 'comic', label: '漫画' },

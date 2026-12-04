@@ -6,7 +6,7 @@ import {
   useState,
   type RefObject,
 } from 'react'
-import type { ComicStripHandle } from '@/components/ui/comic-strip'
+import type { ComicStripHandle } from '../comic-strip'
 import { createComicProgress } from '@/lib/progress'
 import { SHORTCUTS, shouldIgnoreShortcut } from '@/lib/shortcuts'
 import { useLibraryStore } from '@/store/library'

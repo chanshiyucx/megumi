@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Button } from './button'
 
 interface RemoteProgressPromptProps {
   // Where the other device is, e.g. "第十二章 · 35%".

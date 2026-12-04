@@ -2,11 +2,11 @@ import { Book as BookIcon, Star } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { VirtuosoGrid } from 'react-virtuoso'
 import { Button } from '@/components/ui/button'
-import { COVER_GRID_CLASS } from '@/components/ui/grid-item'
-import { GridImage } from '@/components/ui/image-view'
+import { COVER_GRID_CLASS } from '@/components/media-card/grid-item'
+import { GridImage } from '@/components/comic/image-view'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
-import type { FavoritesLoadState } from '@/hooks/use-favorites'
+import type { FavoritesLoadState } from './hooks/use-favorites'
 import {
   chapterFavoriteKey,
   type FavoriteChapterGroup,
@@ -19,8 +19,8 @@ import { useLibraryStore } from '@/store/library'
 import { useParagraphsStore } from '@/store/paragraphs'
 import { useProgressStore } from '@/store/progress'
 import type { Book, Chapter, Comic, Image, Video } from '@/types/library'
-import { ComicItem } from './comic-library'
-import { VideoItem } from './video-library'
+import { ComicItem } from '@/components/comic/comic-library'
+import { VideoItem } from '@/components/video/video-library'
 
 function ListStatus({
   hasItems,

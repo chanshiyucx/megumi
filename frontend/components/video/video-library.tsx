@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { VirtuosoGrid } from 'react-virtuoso'
 import { useShallow } from 'zustand/react/shallow'
-import { COVER_GRID_CLASS, GridItem } from '@/components/ui/grid-item'
+import { COVER_GRID_CLASS, GridItem } from '@/components/media-card/grid-item'
 import { usePanelNav } from '@/hooks/use-panel-nav'
 import { selectOrderedVideosForLibrary } from '@/lib/library-queries'
 import { cn, LIST_COLUMN_CLASS } from '@/lib/style'

@@ -2,7 +2,7 @@
 
 import { useEffect, useEffectEvent } from 'react'
 import { RefreshCw } from 'lucide-react'
-import { AppLayout } from '@/components/layout/app-layout'
+import { AppLayout } from './app-layout'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useLibraryStore } from '@/store/library'

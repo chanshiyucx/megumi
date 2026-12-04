@@ -1,47 +1,15 @@
 import { useState } from 'react'
 import { VirtuosoGrid } from 'react-virtuoso'
 import { useShallow } from 'zustand/react/shallow'
-import { COVER_GRID_CLASS, GridItem } from '@/components/media-card/grid-item'
+import { COVER_GRID_CLASS } from '@/components/media-card/grid-item'
 import { usePanelNav } from '@/hooks/use-panel-nav'
 import { selectOrderedVideosForLibrary } from '@/lib/library-queries'
 import { cn, LIST_COLUMN_CLASS } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
 import { useUIStore } from '@/store/ui'
-import type { FileTags, Library, Video } from '@/types/library'
+import type { Library } from '@/types/library'
+import { VideoCard } from './video-card'
 import { VideoPanel } from './video-panel'
-
-function formatDuration(durationMs: number) {
-  const seconds = Math.max(0, Math.round(durationMs / 1000))
-  const hours = Math.floor(seconds / 3600)
-  const minutes = Math.floor((seconds % 3600) / 60)
-  const remainder = seconds % 60
-  return hours
-    ? `${hours}:${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
-    : `${minutes}:${String(remainder).padStart(2, '0')}`
-}
-
-interface VideoItemProps {
-  video: Video
-  isSelected: boolean
-  onClick: (id: string) => void
-  onTags: (id: string, tags: FileTags) => Promise<void>
-}
-
-export function VideoItem({ video, isSelected, onClick, onTags }: VideoItemProps) {
-  return (
-    <GridItem
-      title={video.title}
-      cover={video.cover}
-      duration={formatDuration(video.durationMs)}
-      starred={video.starred}
-      deleted={video.deleted}
-      isSelected={isSelected}
-      onClick={() => onClick(video.id)}
-      onStar={() => void onTags(video.id, { starred: !video.starred })}
-      onDelete={() => void onTags(video.id, { deleted: !video.deleted })}
-    />
-  )
-}
 
 interface VideoLibraryProps {
   selectedLibrary: Library
@@ -85,7 +53,7 @@ export function VideoLibrary({ selectedLibrary }: VideoLibraryProps) {
           data={videos}
           computeItemKey={(_index, item) => item.id}
           itemContent={(_index, item) => (
-            <VideoItem
+            <VideoCard
               video={item}
               isSelected={videoId === item.id}
               onClick={selectVideo}

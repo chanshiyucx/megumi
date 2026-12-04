@@ -3,24 +3,24 @@ import type { ReactNode } from 'react'
 import { VirtuosoGrid } from 'react-virtuoso'
 import { Button } from '@/components/ui/button'
 import { COVER_GRID_CLASS } from '@/components/media-card/grid-item'
-import { GridImage } from '@/components/comic/image-view'
+import { GridImage } from '@/components/comic/comic-image'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
 import type { FavoritesLoadState } from './hooks/use-favorites'
-import {
-  chapterFavoriteKey,
-  type FavoriteChapterGroup,
-  type FavoriteImageGroup,
-  type FavoriteParagraphBlock,
-  type FavoriteParagraphGroup,
-} from '@/lib/favorites'
+import type {
+  FavoriteChapterGroup,
+  FavoriteImageGroup,
+  FavoriteParagraphBlock,
+  FavoriteParagraphGroup,
+} from './lib/select-favorites'
+import { chapterFavoriteKey } from '@/lib/favorites'
 import { cn } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
 import { useParagraphsStore } from '@/store/paragraphs'
 import { useProgressStore } from '@/store/progress'
 import type { Book, Chapter, Comic, Image, Video } from '@/types/library'
-import { ComicItem } from '@/components/comic/comic-library'
-import { VideoItem } from '@/components/video/video-library'
+import { ComicCard } from '@/components/comic/comic-card'
+import { VideoCard } from '@/components/video/video-card'
 
 function ListStatus({
   hasItems,
@@ -187,7 +187,7 @@ export function FavoriteComics({
       label="收藏漫画"
       items={items}
       renderItem={(comic) => (
-        <ComicItem
+        <ComicCard
           comic={comic}
           isSelected={selectedId === comic.id}
           onClick={onSelect}
@@ -213,7 +213,7 @@ export function FavoriteVideos({
       label="收藏视频"
       items={items}
       renderItem={(video) => (
-        <VideoItem
+        <VideoCard
           video={video}
           isSelected={selectedId === video.id}
           onClick={onSelect}

@@ -2,57 +2,20 @@ import { ArrowDownAZ, CalendarArrowDown, CalendarArrowUp } from 'lucide-react'
 import { VirtuosoGrid } from 'react-virtuoso'
 import { useShallow } from 'zustand/react/shallow'
 import { Button } from '@/components/ui/button'
-import { COVER_GRID_CLASS, GridItem } from '@/components/media-card/grid-item'
+import { COVER_GRID_CLASS } from '@/components/media-card/grid-item'
 import { usePanelNav } from '@/hooks/use-panel-nav'
 import { selectOrderedComicsForLibrary } from '@/lib/library-queries'
 import { cn, LIST_COLUMN_CLASS } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
-import { useProgressStore } from '@/store/progress'
 import { useUIStore } from '@/store/ui'
-import type {
-  Comic,
-  ComicLibrarySortMode,
-  FileTags,
-  Library,
-} from '@/types/library'
+import type { Comic, ComicLibrarySortMode, Library } from '@/types/library'
+import { ComicCard } from './comic-card'
 import { ComicPanel } from './comic-panel'
 
 const NEXT_SORT_MODE: Record<ComicLibrarySortMode, ComicLibrarySortMode> = {
   'created-asc': 'created-desc',
   'created-desc': 'title',
   title: 'created-asc',
-}
-
-interface ComicItemProps {
-  comic: Comic
-  isSelected: boolean
-  onClick: (id: string) => void
-  onTags: (id: string, tags: FileTags) => Promise<void>
-}
-
-export function ComicItem({
-  comic,
-  isSelected,
-  onClick,
-  onTags,
-}: ComicItemProps) {
-  const progress = useProgressStore((s) => s.comics[comic.id])
-
-  return (
-    <GridItem
-      title={comic.title}
-      cover={comic.cover}
-      starred={comic.starred}
-      deleted={comic.deleted}
-      isSelected={isSelected}
-      progress={progress}
-      onClick={() => {
-        onClick(comic.id)
-      }}
-      onStar={() => void onTags(comic.id, { starred: !comic.starred })}
-      onDelete={() => void onTags(comic.id, { deleted: !comic.deleted })}
-    />
-  )
 }
 
 interface ComicLibraryProps {
@@ -87,8 +50,8 @@ export function ComicLibrary({ selectedLibrary }: ComicLibraryProps) {
     openReader()
   }
 
-  const renderComicItem = (_index: number, comic: Comic) => (
-    <ComicItem
+  const renderComicCard = (_index: number, comic: Comic) => (
+    <ComicCard
       comic={comic}
       isSelected={comicId === comic.id}
       onClick={handleSelectComic}
@@ -126,7 +89,7 @@ export function ComicLibrary({ selectedLibrary }: ComicLibraryProps) {
             className="flex-1"
             data={comics}
             computeItemKey={(_index, item) => item.id}
-            itemContent={renderComicItem}
+            itemContent={renderComicCard}
             listClassName={COVER_GRID_CLASS}
             increaseViewportBy={600}
           />

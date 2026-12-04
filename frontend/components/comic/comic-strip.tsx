@@ -1,5 +1,5 @@
 import { forwardRef, memo, useImperativeHandle } from 'react'
-import { ScrollImage } from './image-view'
+import { ScrollImage } from './comic-image'
 import { useStarBurst } from '@/components/media-card/star-burst'
 import {
   useComicStrip,

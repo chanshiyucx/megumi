@@ -1,5 +1,4 @@
 import type { CSSProperties } from 'react'
-import { range } from '@/lib/helper'
 import { cn } from '@/lib/style'
 
 type Size = 'small' | 'large'
@@ -37,7 +36,7 @@ export function Spinner({ size = 'small' }: SpinnerProps) {
   const gap = size === 'small' ? 'gap-0.5' : 'gap-2'
   return (
     <span className={cn(gap, 'flex')}>
-      {range(0, 5).map((i) => (
+      {Array.from({ length: 5 }, (_, i) => (
         <Line key={`spinner-line-${i}`} order={i} size={size} />
       ))}
     </span>

@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
-import { selectFavorites, type FavoriteParagraphBlock } from '@/lib/favorites'
+import {
+  selectFavorites,
+  type FavoriteParagraphBlock,
+} from '../lib/select-favorites'
 import type { ParagraphFavorite } from '@/lib/remote-paragraphs'
 import { useLibraryStore } from '@/store/library'
 import { useParagraphsStore } from '@/store/paragraphs'

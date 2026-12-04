@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import type { BookTextHandle } from '../book-reader'
+import type { BookTextHandle } from '../book-text'
 import { useParagraphFavorites } from './use-paragraph-favorites'
 import { createBookProgress } from '@/lib/progress'
 import { parseBook } from '../lib/load-book'

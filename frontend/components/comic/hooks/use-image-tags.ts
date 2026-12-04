@@ -1,7 +1,6 @@
 import { useMouseHover } from '@/components/media-card/hooks/use-tag-reveal'
 import type { FileTags, Image, ImageTagWriter } from '@/types/library'
 
-
 export function useImageTags(
   comicId: string,
   image: Image,

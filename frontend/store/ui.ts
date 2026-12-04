@@ -38,17 +38,18 @@ interface UIState {
   setFavoritesNav: (status: Partial<FavoritesNavStatus>) => void
 }
 
-interface PersistedUIState {
-  isSidebarCollapsed: boolean
-  isMiddleCollapsed: boolean
-  isImmersive: boolean
-  theme: ThemeMode
-  comicLibraryViewMode: ComicLibraryViewMode
-  comicLibrarySortMode: ComicLibrarySortMode
-  selectedLibraryId: string | null
-  navStatus: Record<string, LibraryNavStatus>
-  favoritesNav: FavoritesNavStatus
-}
+type PersistedUIState = Pick<
+  UIState,
+  | 'isSidebarCollapsed'
+  | 'isMiddleCollapsed'
+  | 'isImmersive'
+  | 'theme'
+  | 'comicLibraryViewMode'
+  | 'comicLibrarySortMode'
+  | 'selectedLibraryId'
+  | 'navStatus'
+  | 'favoritesNav'
+>
 
 const sanitizeThemeMode = (theme: unknown): ThemeMode =>
   theme === 'dark' ? 'dark' : 'light'

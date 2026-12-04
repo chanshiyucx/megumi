@@ -1,12 +1,10 @@
-import { chapterTagId, patchRemoteTags, type RemoteTags } from '@/lib/tags'
+import {
+  chapterTagId,
+  patchRemoteTags,
+  type RemoteTags,
+  type TagTarget,
+} from '@/lib/remote-tags'
 import type { FileTags } from '@/types/library'
-
-type RemoteTagTargetType = 'comic' | 'book' | 'video' | 'image' | 'chapter'
-
-interface RemoteTagTarget {
-  targetType: RemoteTagTargetType
-  targetId: string
-}
 
 interface TaggableItem {
   starred: boolean
@@ -14,7 +12,7 @@ interface TaggableItem {
 }
 
 interface CommitTagUpdateOptions {
-  target: RemoteTagTarget
+  target: TagTarget
   tags: FileTags
   latestTags: RemoteTags | null
   apply: () => void
@@ -22,36 +20,33 @@ interface CommitTagUpdateOptions {
   errorMessage: string
 }
 
-export function comicTagTarget(comic: { title: string }): RemoteTagTarget {
+export function comicTagTarget(comic: { title: string }): TagTarget {
   return { targetType: 'comic', targetId: comic.title }
 }
 
-export function bookTagTarget(book: { title: string }): RemoteTagTarget {
+export function bookTagTarget(book: { title: string }): TagTarget {
   return { targetType: 'book', targetId: book.title }
 }
 
-export function videoTagTarget(video: { title: string }): RemoteTagTarget {
+export function videoTagTarget(video: { title: string }): TagTarget {
   return { targetType: 'video', targetId: video.title }
 }
 
-export function imageTagTarget(imageKey: string): RemoteTagTarget {
+export function imageTagTarget(imageKey: string): TagTarget {
   return { targetType: 'image', targetId: imageKey }
 }
 
 export function chapterTagTarget(
   book: { title: string },
   chapter: { title: string },
-): RemoteTagTarget {
+): TagTarget {
   return {
     targetType: 'chapter',
     targetId: chapterTagId(book.title, chapter.title),
   }
 }
 
-export function readRemoteTags(
-  remoteTags: RemoteTags,
-  target: RemoteTagTarget,
-) {
+export function readRemoteTags(remoteTags: RemoteTags, target: TagTarget) {
   return tagBucket(remoteTags, target)[target.targetId] ?? {}
 }
 
@@ -80,12 +75,10 @@ export async function commitTagUpdate({
   apply()
 
   try {
-    await patchRemoteTags({ ...target, tags })
+    await patchRemoteTags(target, tags)
     if (latestTags) {
-      tagBucket(latestTags, target)[target.targetId] = {
-        ...tagBucket(latestTags, target)[target.targetId],
-        ...tags,
-      }
+      const bucket = tagBucket(latestTags, target)
+      bucket[target.targetId] = { ...bucket[target.targetId], ...tags }
     }
   } catch (error) {
     console.error(errorMessage, error)
@@ -93,7 +86,7 @@ export async function commitTagUpdate({
   }
 }
 
-function tagBucket(remoteTags: RemoteTags, target: RemoteTagTarget) {
+function tagBucket(remoteTags: RemoteTags, target: TagTarget) {
   switch (target.targetType) {
     case 'comic':
       return remoteTags.comics

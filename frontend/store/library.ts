@@ -6,6 +6,7 @@ import {
   collectFavoriteImageComicIds,
   comicIdForImageKey,
 } from '@/lib/favorites'
+import { compareTitles } from '@/lib/library-queries'
 import {
   fetchRemoteBookChapters,
   fetchRemoteCatalog,
@@ -15,6 +16,7 @@ import {
   type RemoteComicSource,
 } from '@/lib/manifest'
 import { fetchRemoteTabs } from '@/lib/remote-tabs'
+import type { RemoteTags } from '@/lib/remote-tags'
 import {
   applyFileTags,
   bookTagTarget,
@@ -26,7 +28,6 @@ import {
   snapshotFileTags,
   videoTagTarget,
 } from '@/lib/tag-actions'
-import type { RemoteTags } from '@/lib/tags'
 import { useParagraphsStore } from '@/store/paragraphs'
 import { hydrateTabsFromRemote, useTabsStore, type Tab } from '@/store/tabs'
 import { useUIStore } from '@/store/ui'
@@ -41,13 +42,9 @@ import {
   type Image,
   type Library,
   type LibraryType,
+  type LoadStatus,
   type Video,
 } from '@/types/library'
-
-const collator = new Intl.Collator(undefined, {
-  numeric: true,
-  sensitivity: 'base',
-})
 
 const LIBRARY_ORDER_STORAGE_KEY = 'megumi-library-order'
 const comicImageLoads = new Map<string, Promise<Image[]>>()
@@ -55,8 +52,6 @@ const bookChapterLoads = new Map<string, Promise<Chapter[]>>()
 let hydrateLoad: Promise<void> | null = null
 let hydrateSeq = 0
 let latestTags: RemoteTags | null = null
-
-type LoadStatus = 'idle' | 'loading' | 'ready' | 'failed'
 
 interface ResourceLoadOptions {
   force?: boolean
@@ -181,6 +176,24 @@ function applyRemoteChapterTags(book: Book, catalog: RemoteCatalog) {
   }
 }
 
+/** Items by id, plus their ids grouped by `groupOf` and sorted by `titleOf`. */
+function indexItems<T extends { id: string }>(
+  items: T[],
+  groupOf: (item: T) => string,
+  titleOf: (item: T) => string,
+) {
+  const byId: Record<string, T> = {}
+  const groups: Record<string, string[]> = {}
+  for (const item of items) {
+    byId[item.id] = item
+    ;(groups[groupOf(item)] ??= []).push(item.id)
+  }
+  for (const ids of Object.values(groups)) {
+    ids.sort((a, b) => compareTitles(titleOf(byId[a]), titleOf(byId[b])))
+  }
+  return { byId, groups }
+}
+
 function buildMaps(
   catalog: RemoteCatalog,
   previous: LibraryState,
@@ -189,47 +202,35 @@ function buildMaps(
   const libraries: Record<string, Library> = {}
   for (const library of catalog.libraries) libraries[library.id] = library
 
-  const comics: Record<string, Comic> = {}
-  const libraryComics: Record<string, string[]> = {}
-  for (const comic of catalog.comics) {
-    comics[comic.id] = comic
-    ;(libraryComics[comic.libraryId] ??= []).push(comic.id)
-  }
-
-  const authors: Record<string, Author> = {}
-  const libraryAuthors: Record<string, string[]> = {}
-  for (const author of catalog.authors) {
-    authors[author.id] = author
-    ;(libraryAuthors[author.libraryId] ??= []).push(author.id)
-  }
-
-  const books: Record<string, Book> = {}
-  const authorBooks: Record<string, string[]> = {}
+  const comicIndex = indexItems(
+    catalog.comics,
+    (comic) => comic.libraryId,
+    (comic) => comic.title,
+  )
+  const authorIndex = indexItems(
+    catalog.authors,
+    (author) => author.libraryId,
+    (author) => author.name,
+  )
+  // Loaded chapters survive a refresh, with their tags re-read.
   for (const book of catalog.books) {
     const previousBook = previous.books[book.id]
-    if (previousBook?.chapters.length) {
-      book.chapters = previousBook.chapters.map((chapter) => ({ ...chapter }))
-      applyRemoteChapterTags(book, catalog)
-    }
-    books[book.id] = book
-    ;(authorBooks[book.authorId] ??= []).push(book.id)
+    if (!previousBook?.chapters.length) continue
+    book.chapters = previousBook.chapters.map((chapter) => ({ ...chapter }))
+    applyRemoteChapterTags(book, catalog)
   }
-
-  for (const ids of Object.values(libraryComics))
-    ids.sort((a, b) => collator.compare(comics[a].title, comics[b].title))
-  for (const ids of Object.values(libraryAuthors))
-    ids.sort((a, b) => collator.compare(authors[a].name, authors[b].name))
-  for (const ids of Object.values(authorBooks))
-    ids.sort((a, b) => collator.compare(books[a].title, books[b].title))
-
-  const videos: Record<string, Video> = {}
-  const libraryVideos: Record<string, string[]> = {}
-  for (const video of catalog.videos) {
-    videos[video.id] = video
-    ;(libraryVideos[video.libraryId] ??= []).push(video.id)
-  }
-  for (const ids of Object.values(libraryVideos))
-    ids.sort((a, b) => collator.compare(videos[a].title, videos[b].title))
+  const bookIndex = indexItems(
+    catalog.books,
+    (book) => book.authorId,
+    (book) => book.title,
+  )
+  const videoIndex = indexItems(
+    catalog.videos,
+    (video) => video.libraryId,
+    (video) => video.title,
+  )
+  const comics = comicIndex.byId
+  const books = bookIndex.byId
 
   const comicImages: Record<string, ComicImage> = {}
   for (const comic of catalog.comics) {
@@ -265,13 +266,13 @@ function buildMaps(
   return {
     libraries,
     comics,
-    authors,
+    authors: authorIndex.byId,
     books,
-    videos,
-    libraryComics,
-    libraryAuthors,
-    authorBooks,
-    libraryVideos,
+    videos: videoIndex.byId,
+    libraryComics: comicIndex.groups,
+    libraryAuthors: authorIndex.groups,
+    authorBooks: bookIndex.groups,
+    libraryVideos: videoIndex.groups,
     comicImages,
     comicSources: catalog.comicSources,
     bookSources: catalog.bookSources,
@@ -351,6 +352,37 @@ function resolveCurrentResource(state: LibraryState): CurrentResource | null {
   return null
 }
 
+const TAG_TARGETS = {
+  comics: comicTagTarget,
+  books: bookTagTarget,
+  videos: videoTagTarget,
+}
+
+// Optimistic tag write for a comic, book or video, rolled back on failure.
+async function updateItemTags(
+  collection: keyof typeof TAG_TARGETS,
+  id: string,
+  tags: FileTags,
+) {
+  const previous = useLibraryStore.getState()[collection][id]
+  if (!previous) return
+  const write = (next: FileTags) => () => {
+    useLibraryStore.setState((state) => {
+      const item = state[collection][id]
+      if (item) applyFileTags(item, next)
+    })
+  }
+
+  await commitTagUpdate({
+    target: TAG_TARGETS[collection](previous),
+    tags,
+    latestTags,
+    apply: write(tags),
+    rollback: write(snapshotFileTags(previous)),
+    errorMessage: `Failed to update ${collection} tags for ${id}:`,
+  })
+}
+
 export const useLibraryStore = create<LibraryState>()(
   immer((set, get) => ({
     libraries: {},
@@ -427,7 +459,7 @@ export const useLibraryStore = create<LibraryState>()(
             state.loadError = message
           })
         } finally {
-          if (hydrateLoad) hydrateLoad = null
+          hydrateLoad = null
         }
       })()
 
@@ -504,72 +536,9 @@ export const useLibraryStore = create<LibraryState>()(
       bookChapterLoads.set(bookId, load)
       return load
     },
-    updateBookTags: async (bookId, tags) => {
-      const previous = get().books[bookId]
-      if (!previous) return
-      const rollback = snapshotFileTags(previous)
-
-      await commitTagUpdate({
-        target: bookTagTarget(previous),
-        tags,
-        latestTags,
-        apply: () =>
-          set((state) => {
-            const book = state.books[bookId]
-            if (book) applyFileTags(book, tags)
-          }),
-        rollback: () =>
-          set((state) => {
-            const book = state.books[bookId]
-            if (book) applyFileTags(book, rollback)
-          }),
-        errorMessage: `Failed to update book tags for ${bookId}:`,
-      })
-    },
-    updateComicTags: async (comicId, tags) => {
-      const previous = get().comics[comicId]
-      if (!previous) return
-      const rollback = snapshotFileTags(previous)
-
-      await commitTagUpdate({
-        target: comicTagTarget(previous),
-        tags,
-        latestTags,
-        apply: () =>
-          set((state) => {
-            const comic = state.comics[comicId]
-            if (comic) applyFileTags(comic, tags)
-          }),
-        rollback: () =>
-          set((state) => {
-            const comic = state.comics[comicId]
-            if (comic) applyFileTags(comic, rollback)
-          }),
-        errorMessage: `Failed to update comic tags for ${comicId}:`,
-      })
-    },
-    updateVideoTags: async (videoId, tags) => {
-      const previous = get().videos[videoId]
-      if (!previous) return
-      const rollback = snapshotFileTags(previous)
-
-      await commitTagUpdate({
-        target: videoTagTarget(previous),
-        tags,
-        latestTags,
-        apply: () =>
-          set((state) => {
-            const video = state.videos[videoId]
-            if (video) applyFileTags(video, tags)
-          }),
-        rollback: () =>
-          set((state) => {
-            const video = state.videos[videoId]
-            if (video) applyFileTags(video, rollback)
-          }),
-        errorMessage: `Failed to update video tags for ${videoId}:`,
-      })
-    },
+    updateBookTags: (bookId, tags) => updateItemTags('books', bookId, tags),
+    updateComicTags: (comicId, tags) => updateItemTags('comics', comicId, tags),
+    updateVideoTags: (videoId, tags) => updateItemTags('videos', videoId, tags),
     updateComicImageTags: async (comicId, imageKey, tags) => {
       const previous = get().comicImages[comicId]?.images.find(
         (image) => image.path === imageKey,

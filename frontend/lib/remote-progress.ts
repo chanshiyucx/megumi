@@ -1,3 +1,4 @@
+import { apiReadOptional, apiRequest, apiWrite } from '@/lib/api'
 import type { BookProgress, ComicProgress } from '@/types/library'
 
 export interface ProgressSnapshot {
@@ -8,14 +9,6 @@ export interface ProgressSnapshot {
 export type ProgressCollection = keyof ProgressSnapshot
 
 export const PROGRESS_COLLECTIONS: ProgressCollection[] = ['comics', 'books']
-
-function progressApiUrl() {
-  return process.env.NEXT_PUBLIC_MEGUMI_TAGS_API_URL?.replace(/\/$/, '') ?? ''
-}
-
-export function isProgressSyncEnabled() {
-  return Boolean(progressApiUrl())
-}
 
 export function emptyProgressSnapshot(): ProgressSnapshot {
   return { comics: {}, books: {} }
@@ -62,49 +55,21 @@ function normalizeSnapshot(value: unknown): ProgressSnapshot {
 }
 
 export async function fetchRemoteProgress() {
-  const baseUrl = progressApiUrl()
-  if (!baseUrl) return emptyProgressSnapshot()
-
-  const response = await fetch(`${baseUrl}/progress`, { cache: 'no-cache' })
-  if (response.status === 404) return emptyProgressSnapshot()
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} for ${baseUrl}/progress`)
-  }
-  return normalizeSnapshot(await response.json())
+  return normalizeSnapshot(await apiReadOptional('/progress'))
 }
 
-/**
- * Sends entries (the Worker keeps the newer ones) and returns what it holds for
- * those ids. `keepalive` sends a plain-text POST (no preflight) for a page
- * that is closing.
- */
+
 export async function pushRemoteProgress(
   patch: ProgressSnapshot,
   { keepalive = false }: { keepalive?: boolean } = {},
 ) {
-  const baseUrl = progressApiUrl()
-  if (!baseUrl) {
-    throw new Error('NEXT_PUBLIC_MEGUMI_TAGS_API_URL is not configured')
-  }
-
-  const body = JSON.stringify(patch)
-  const response = await fetch(
-    `${baseUrl}/progress`,
-    keepalive
-      ? {
-          method: 'POST',
-          headers: { 'Content-Type': 'text/plain' },
-          body,
-          keepalive: true,
-        }
-      : {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body,
-        },
-  )
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} for ${baseUrl}/progress`)
-  }
-  return normalizeSnapshot(await response.json())
+  const response = keepalive
+    ? await apiRequest('/progress', {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify(patch),
+        keepalive: true,
+      })
+    : await apiWrite('/progress', 'PATCH', patch)
+  return normalizeSnapshot(response)
 }

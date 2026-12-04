@@ -1,4 +1,4 @@
-import type { RemoteTags } from '@/lib/tags'
+import type { RemoteTags } from '@/lib/remote-tags'
 import type { Book, Comic } from '@/types/library'
 
 export function chapterFavoriteKey(bookId: string, lineIndex: number) {
@@ -9,7 +9,6 @@ export function bookIdForChapterKey(chapterKey: string) {
   return chapterKey.slice(0, chapterKey.lastIndexOf('#'))
 }
 
-/** The comic a page key belongs to: the nearest parent directory that is one. */
 export function comicIdForImageKey(
   imageKey: string,
   comics: Record<string, Comic>,
@@ -35,7 +34,6 @@ export function collectFavoriteImageComicIds(
   return [...ids]
 }
 
-/** Chapter tags are keyed `书名:章节名`; either half may itself contain ':'. */
 export function collectFavoriteChapterBookIds(
   tags: RemoteTags,
   books: Record<string, Book>,

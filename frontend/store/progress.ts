@@ -5,10 +5,10 @@ import {
   type StorageValue,
 } from 'zustand/middleware'
 import { immer } from 'zustand/middleware/immer'
+import { isApiConfigured } from '@/lib/api'
 import {
   emptyProgressSnapshot,
   fetchRemoteProgress,
-  isProgressSyncEnabled,
   PROGRESS_COLLECTIONS,
   pushRemoteProgress,
   type ProgressCollection,
@@ -21,24 +21,14 @@ export type { ProgressCollection } from '@/lib/remote-progress'
 interface ProgressState {
   comics: Record<string, ComicProgress>
   books: Record<string, BookProgress>
-  // Newer remote positions for items on screen, offered rather than applied.
   remote: ProgressSnapshot
   updateComicProgress: (comicId: string, progress: ComicProgress) => void
   updateBookProgress: (bookId: string, progress: BookProgress) => void
   refresh: () => Promise<void>
-  // Adopts the remote position (with lastRead); the reader then moves there.
   acceptRemote: (collection: ProgressCollection, id: string) => void
-  // Drops the remote position and marks the local one latest everywhere.
   dismissRemote: (collection: ProgressCollection, id: string) => void
 }
 
-interface PersistedProgressState {
-  comics: Record<string, ComicProgress>
-  books: Record<string, BookProgress>
-}
-
-// Positions change on every line scrolled, so localStorage writes and Worker
-// pushes are batched.
 const PERSIST_DELAY_MS = 1000
 const PUSH_DELAY_MS = 5000
 const PUSH_CHUNK_ENTRIES = 1000
@@ -59,10 +49,7 @@ function progressKey(collection: ProgressCollection, id: string) {
   return `${collection}:${id}`
 }
 
-/**
- * Marks an item as on screen until cleanup. Meanwhile newer remote positions
- * wait in `remote`; items off screen take them directly.
- */
+
 export function watchProgress(collection: ProgressCollection, id: string) {
   const key = progressKey(collection, id)
   viewing.set(key, (viewing.get(key) ?? 0) + 1)
@@ -77,8 +64,7 @@ export function watchProgress(collection: ProgressCollection, id: string) {
   }
 }
 
-// Once off screen, an unanswered offer is taken unless this device read on
-// after it arrived.
+
 function settleOffered(collection: ProgressCollection, id: string) {
   const state = useProgressStore.getState()
   const offered = state.remote[collection][id]
@@ -91,10 +77,7 @@ function settleOffered(collection: ProgressCollection, id: string) {
   })
 }
 
-/**
- * localStorage written PERSIST_DELAY_MS after the first change, or at once
- * when the page hides.
- */
+
 function createDeferredStorage<S>(): PersistStorage<S> | undefined {
   if (typeof window === 'undefined') return undefined
 
@@ -137,8 +120,8 @@ function createDeferredStorage<S>(): PersistStorage<S> | undefined {
   }
 }
 
-function isProgressRecord(value: unknown) {
-  return value && typeof value === 'object' ? value : {}
+function asRecord<T>(value: unknown) {
+  return (value && typeof value === 'object' ? value : {}) as Record<string, T>
 }
 
 function mergePersistedProgress(
@@ -147,21 +130,19 @@ function mergePersistedProgress(
 ): ProgressState {
   if (!persisted || typeof persisted !== 'object') return current
 
-  const state = persisted as Partial<PersistedProgressState>
-  const books = isProgressRecord(state.books) as Record<string, BookProgress>
+  const state = persisted as Partial<ProgressSnapshot>
+  const books = asRecord<BookProgress>(state.books)
   // Older saves wrote '' before the first chapter, which the Worker refuses.
   for (const entry of Object.values(books)) {
     if (entry?.currentChapterTitle === '') delete entry.currentChapterTitle
   }
   return {
     ...current,
-    comics: isProgressRecord(state.comics) as Record<string, ComicProgress>,
+    comics: asRecord<ComicProgress>(state.comics),
     books,
   }
 }
 
-// Re-saving an unchanged position (on open/restore) must not refresh lastRead,
-// or merely opening a device would override another device's progress.
 function samePosition(a: BookProgress | undefined, b: BookProgress) {
   return (
     a?.current === b.current &&
@@ -170,8 +151,6 @@ function samePosition(a: BookProgress | undefined, b: BookProgress) {
   )
 }
 
-// lastRead only moves forward per entry, even against a clock running ahead,
-// so the Worker never refuses a local write as older.
 function withNextLastRead<T extends BookProgress>(
   previous: BookProgress | undefined,
   progress: T,
@@ -182,7 +161,7 @@ function withNextLastRead<T extends BookProgress>(
 }
 
 function markDirty(collection: ProgressCollection, id: string) {
-  if (!isProgressSyncEnabled()) return
+  if (!isApiConfigured()) return
   dirty[collection].add(id)
   if (pushTimer === null) {
     pushTimer = setTimeout(() => {
@@ -191,13 +170,11 @@ function markDirty(collection: ProgressCollection, id: string) {
   }
 }
 
-// Splits a patch by entry count and UTF-8 JSON size.
 function chunkSnapshot(
   snapshot: ProgressSnapshot,
   maxEntries: number,
   maxBytes: number,
 ) {
-  // {"comics":{},"books":{}}
   const baseBytes = 24
   const chunks: ProgressSnapshot[] = []
   let chunk = emptyProgressSnapshot()
@@ -205,7 +182,6 @@ function chunkSnapshot(
   let bytes = baseBytes
   for (const collection of PROGRESS_COLLECTIONS) {
     for (const [id, entry] of Object.entries(snapshot[collection])) {
-      // "id":{...},
       const entryBytes =
         utf8.encode(JSON.stringify(id)).length +
         utf8.encode(JSON.stringify(entry)).length +
@@ -233,10 +209,7 @@ function markChunksDirty(chunks: ProgressSnapshot[]) {
   }
 }
 
-/**
- * Merges Worker positions: newer entries replace local ones, unless the item is
- * on screen elsewhere, where they wait in `remote`.
- */
+
 function mergeRemote(snapshot: ProgressSnapshot) {
   const state = useProgressStore.getState()
   const applied: [ProgressCollection, string, BookProgress][] = []
@@ -270,10 +243,7 @@ function mergeRemote(snapshot: ProgressSnapshot) {
   })
 }
 
-/**
- * Sends changed entries; failures are retried later. A closing page sends one
- * keepalive request; anything left over goes out on the next refresh.
- */
+
 export async function pushProgress({
   keepalive = false,
 }: { keepalive?: boolean } = {}) {
@@ -308,11 +278,7 @@ export async function pushProgress({
   }
 }
 
-/**
- * Pulls remote positions now and whenever the page becomes visible, and flushes
- * pending ones when it hides. Not rate-limited: unchanged GETs are 304s.
- * Returns the cleanup.
- */
+
 export function initializeProgressSync() {
   const refresh = () => {
     void useProgressStore.getState().refresh()
@@ -362,7 +328,7 @@ export const useProgressStore = create<ProgressState>()(
       },
 
       refresh: async () => {
-        if (!isProgressSyncEnabled()) return
+        if (!isApiConfigured()) return
         if (refreshLoad) return refreshLoad
         refreshLoad = (async () => {
           try {
@@ -413,8 +379,8 @@ export const useProgressStore = create<ProgressState>()(
     })),
     {
       name: 'megumi-progress',
-      storage: createDeferredStorage<PersistedProgressState>(),
-      partialize: (state): PersistedProgressState => ({
+      storage: createDeferredStorage<ProgressSnapshot>(),
+      partialize: (state): ProgressSnapshot => ({
         comics: state.comics,
         books: state.books,
       }),

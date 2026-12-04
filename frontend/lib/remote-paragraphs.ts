@@ -1,3 +1,4 @@
+import { apiReadOptional, apiWrite, createWriteQueue } from '@/lib/api'
 import type { ParagraphAnchor } from '@/lib/paragraph-anchor'
 
 export interface ParagraphFavorite extends ParagraphAnchor {
@@ -11,11 +12,7 @@ export type RemoteParagraphMutation =
   | { operation: 'update'; paragraph: ParagraphFavorite }
   | { operation: 'remove'; id: string }
 
-let paragraphWriteQueue = Promise.resolve()
-
-function paragraphsApiUrl() {
-  return process.env.NEXT_PUBLIC_MEGUMI_TAGS_API_URL?.replace(/\/$/, '') ?? ''
-}
+const writes = createWriteQueue()
 
 function normalizeParagraph(value: unknown): ParagraphFavorite | null {
   if (!value || typeof value !== 'object') return null
@@ -62,54 +59,22 @@ function normalizeRemoteParagraphs(value: unknown) {
   return paragraphs
 }
 
-async function patchRemoteParagraphs(mutations: RemoteParagraphMutation[]) {
-  const baseUrl = paragraphsApiUrl()
-  if (!baseUrl) {
-    throw new Error('NEXT_PUBLIC_MEGUMI_TAGS_API_URL is not configured')
-  }
-
-  const response = await fetch(`${baseUrl}/paragraphs`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(mutations),
-  })
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} for ${baseUrl}/paragraphs`)
-  }
-  return normalizeRemoteParagraphs(await response.json())
-}
-
-// Writes go out one at a time and in order, so an add is never overtaken by
-// its own remove; reads wait for pending writes.
 export function queueRemoteParagraphMutations(
   mutations: RemoteParagraphMutation[],
 ) {
-  const pending = paragraphWriteQueue.then(() =>
-    patchRemoteParagraphs(mutations),
+  return writes.run(async () =>
+    normalizeRemoteParagraphs(
+      await apiWrite('/paragraphs', 'PATCH', mutations),
+    ),
   )
-  paragraphWriteQueue = pending.then(
-    () => undefined,
-    () => undefined,
-  )
-  return pending
 }
 
 export async function fetchRemoteParagraphs() {
-  await paragraphWriteQueue
-
-  const baseUrl = paragraphsApiUrl()
-  if (!baseUrl) return {}
-
-  const response = await fetch(`${baseUrl}/paragraphs`, { cache: 'no-cache' })
-  if (response.status === 404) return {}
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} for ${baseUrl}/paragraphs`)
-  }
-  return normalizeRemoteParagraphs(await response.json())
+  await writes.idle()
+  return normalizeRemoteParagraphs(await apiReadOptional('/paragraphs'))
 }
 
 export function createParagraphId() {
-  // randomUUID needs a secure context; plain-http LAN access falls back.
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
     try {
       return crypto.randomUUID()

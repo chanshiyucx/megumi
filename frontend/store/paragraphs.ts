@@ -6,14 +6,12 @@ import {
   type ParagraphFavorite,
   type RemoteParagraphMutation,
 } from '@/lib/remote-paragraphs'
-
-type LoadStatus = 'idle' | 'loading' | 'ready' | 'failed'
+import type { LoadStatus } from '@/types/library'
 
 interface ParagraphsState {
   paragraphs: Record<string, ParagraphFavorite>
   status: LoadStatus
   refreshFailed: boolean
-  // Favorites unmatched in the current text (device-local).
   missing: Record<string, true>
   ensureLoaded: () => Promise<void>
   refresh: () => Promise<void>
@@ -24,8 +22,6 @@ interface ParagraphsState {
 }
 
 let refreshLoad: Promise<void> | null = null
-// Bumped per local write; older in-flight refreshes are dropped so they can't
-// undo it.
 let localWriteSeq = 0
 
 export const useParagraphsStore = create<ParagraphsState>()(

@@ -1,3 +1,5 @@
+import { apiRequest, apiWrite, createWriteQueue } from '@/lib/api'
+
 export interface RemoteTabs {
   version: 1
   tabIds: string[]
@@ -17,11 +19,7 @@ const EMPTY_REMOTE_TABS: RemoteTabs = {
   initialized: false,
 }
 
-let tabWriteQueue = Promise.resolve()
-
-function tabsApiUrl() {
-  return process.env.NEXT_PUBLIC_MEGUMI_TAGS_API_URL?.replace(/\/$/, '') ?? ''
-}
+const writes = createWriteQueue()
 
 function normalizeRemoteTabs(value: unknown): RemoteTabs {
   if (!value || typeof value !== 'object') return EMPTY_REMOTE_TABS
@@ -48,47 +46,16 @@ function normalizeRemoteTabs(value: unknown): RemoteTabs {
   }
 }
 
-async function patchRemoteTabs(
-  mutation: RemoteTabMutation | RemoteTabMutation[],
-) {
-  const baseUrl = tabsApiUrl()
-  if (!baseUrl) {
-    throw new Error('NEXT_PUBLIC_MEGUMI_TAGS_API_URL is not configured')
-  }
-
-  const response = await fetch(`${baseUrl}/tabs`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(mutation),
-  })
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} for ${baseUrl}/tabs`)
-  }
-  return normalizeRemoteTabs(await response.json())
-}
-
+// Mutations go out in order; a read waits for them.
 export function queueRemoteTabMutation(
   mutation: RemoteTabMutation | RemoteTabMutation[],
 ) {
-  const pending = tabWriteQueue.then(() => patchRemoteTabs(mutation))
-  tabWriteQueue = pending.then(
-    () => undefined,
-    () => undefined,
+  return writes.run(async () =>
+    normalizeRemoteTabs(await apiWrite('/tabs', 'PATCH', mutation)),
   )
-  return pending
 }
 
 export async function fetchRemoteTabs(): Promise<RemoteTabs> {
-  await tabWriteQueue
-
-  const baseUrl = tabsApiUrl()
-  if (!baseUrl) {
-    throw new Error('NEXT_PUBLIC_MEGUMI_TAGS_API_URL is not configured')
-  }
-
-  const response = await fetch(`${baseUrl}/tabs`, { cache: 'no-cache' })
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status} for ${baseUrl}/tabs`)
-  }
-  return normalizeRemoteTabs(await response.json())
+  await writes.idle()
+  return normalizeRemoteTabs(await apiRequest('/tabs', { cache: 'no-cache' }))
 }

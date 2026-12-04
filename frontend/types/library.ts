@@ -16,7 +16,6 @@ export interface Library {
   sortOrder: number
 }
 
-/** Per-library navigation memory (device-local; lives in the UI store). */
 export interface LibraryNavStatus {
   comicId?: string
   authorId?: string
@@ -29,7 +28,6 @@ export const FAVORITES_LIBRARY_ID = '__favorites__'
 export type FavoriteCategory =
   'comic' | 'image' | 'book' | 'chapter' | 'paragraph' | 'video'
 
-/** What the favorites view has selected in each category (device-local). */
 export interface FavoritesNavStatus {
   category: FavoriteCategory
   comicId?: string
@@ -40,12 +38,10 @@ export interface FavoritesNavStatus {
   videoId?: string
 }
 
-/** One-shot jump to a page / line index; `seq` allows repeating a request. */
 export interface JumpRequest {
   id: string
   index: number
   seq: number
-  // Books only: jump to this favorited paragraph instead of `index`.
   paragraphId?: string
 }
 
@@ -115,7 +111,9 @@ export interface Image {
   index: number
 }
 
-export type ComicImageStatus = 'idle' | 'loading' | 'ready' | 'empty' | 'failed'
+export type LoadStatus = 'idle' | 'loading' | 'ready' | 'failed'
+
+export type ComicImageStatus = LoadStatus | 'empty'
 
 export interface ComicImage {
   comicId: string
@@ -129,10 +127,8 @@ export interface FileTags {
   deleted?: boolean
 }
 
-// Writes the tags of a comic, book or video.
 export type TagWriter = (id: string, tags: FileTags) => Promise<void>
 
-// Writes the tags of one page (`imageKey`) of a comic.
 export type ImageTagWriter = (
   comicId: string,
   imageKey: string,

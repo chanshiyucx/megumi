@@ -5,6 +5,8 @@ const titleCollator = new Intl.Collator(undefined, {
   sensitivity: 'base',
 })
 
+export const compareTitles = titleCollator.compare
+
 interface TaggedItem {
   starred: boolean
   deleted: boolean
@@ -44,7 +46,7 @@ function compareComicOrder(a: Comic, b: Comic, sortMode: ComicLibrarySortMode) {
     return sortMode === 'created-asc' ? createdOrder : -createdOrder
   }
 
-  return titleCollator.compare(a.title, b.title)
+  return compareTitles(a.title, b.title)
 }
 
 export function selectOrderedComicsForLibrary(

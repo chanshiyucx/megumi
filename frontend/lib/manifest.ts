@@ -1,4 +1,9 @@
-import { chapterTagId, fetchRemoteTags, type RemoteTags } from '@/lib/tags'
+import {
+  chapterTagId,
+  emptyTags,
+  fetchRemoteTags,
+  type RemoteTags,
+} from '@/lib/remote-tags'
 import type {
   Author,
   Book,
@@ -148,14 +153,7 @@ async function fetchTagsOrEmpty(): Promise<RemoteTags> {
     return await fetchRemoteTags()
   } catch (error) {
     console.error('Failed to fetch tags:', error)
-    return {
-      version: 1,
-      comics: {},
-      books: {},
-      videos: {},
-      images: {},
-      chapters: {},
-    }
+    return emptyTags()
   }
 }
 

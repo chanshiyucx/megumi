@@ -1,4 +1,6 @@
 import { memo, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/style'
 
 const BOOK_IMAGE_LINE_PATTERN = /^\s*\[\]\(([^/\\]+)\)\s*$/
@@ -39,28 +41,57 @@ export const BookLine = memo(function BookLine({
     imageBaseUrl && imageFilename
       ? new URL(encodeURIComponent(imageFilename), imageBaseUrl).toString()
       : null
-  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
   const [loadedImageUrl, setLoadedImageUrl] = useState<string | null>(null)
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
+  // Bumped by a retry: a new <img> requests the picture again.
+  const [attempt, setAttempt] = useState(0)
 
-  if (imageUrl && failedImageUrl !== imageUrl) {
+  if (imageUrl) {
+    const loaded = loadedImageUrl === imageUrl
     return (
-      <figure
-        className={cn(
-          LINE_MEASURE_CLASS,
-          'pr-6 pb-4 pl-4',
-          // Reserve room until the picture loads to reduce layout shift.
-          loadedImageUrl !== imageUrl && 'min-h-[50vh]',
+      <figure className={cn(LINE_MEASURE_CLASS, 'pr-6 pb-4 pl-4')}>
+        {failedImageUrl === imageUrl ? (
+          <div className="bg-overlay text-subtle flex h-32 flex-col items-center justify-center gap-2 rounded-sm text-sm">
+            <span role="status">插图加载失败</span>
+            <Button
+              className="h-7 px-3"
+              onClick={() => {
+                setFailedImageUrl(null)
+                setAttempt((value) => value + 1)
+              }}
+            >
+              重试
+            </Button>
+          </div>
+        ) : (
+          <div
+            className={cn(
+              'flex items-center justify-center',
+              // Hold room until the picture loads to reduce layout shift.
+              !loaded && 'bg-overlay min-h-[50vh] rounded-sm',
+            )}
+          >
+            <img
+              key={attempt}
+              src={imageUrl}
+              alt={imageFilename ?? '小说插图'}
+              className="max-h-[75vh] max-w-full rounded-sm object-contain"
+              loading="lazy"
+              decoding="async"
+              onLoad={() => setLoadedImageUrl(imageUrl)}
+              onError={() => setFailedImageUrl(imageUrl)}
+            />
+            {!loaded && (
+              <span
+                role="status"
+                aria-label="插图加载中"
+                className="animate-delayed-fade-in"
+              >
+                <Spinner />
+              </span>
+            )}
+          </div>
         )}
-      >
-        <img
-          src={imageUrl}
-          alt={imageFilename ?? '小说插图'}
-          className="mx-auto max-h-[75vh] max-w-full rounded-sm object-contain"
-          loading="lazy"
-          decoding="async"
-          onLoad={() => setLoadedImageUrl(imageUrl)}
-          onError={() => setFailedImageUrl(imageUrl)}
-        />
       </figure>
     )
   }

@@ -16,10 +16,20 @@ import { ParagraphFavoriteButton } from './paragraph-favorite-button'
 // Rail offset for overlay scrollbars (macOS, iOS), clear of the lines' pr-6.
 const OVERLAY_SCROLLBAR_RAIL_OFFSET_PX = 8
 const MARKER_LABEL_LENGTH = 40
+// Slack for fractional scroll offsets when checking the end of the text.
+const END_SLOP_PX = 2
 
 function topVisibleLine(scroller: HTMLElement, text: HTMLElement) {
   const items = text.children
   const top = scroller.scrollTop
+  // Scrolled to the end: the last line counts as reached, so a finished book
+  // reads 100% (its top line would stay a screen short).
+  if (
+    top > 0 &&
+    top + scroller.clientHeight >= scroller.scrollHeight - END_SLOP_PX
+  ) {
+    return items.length ? items.length - 1 : null
+  }
   let low = 0
   let high = items.length - 1
   let result: number | null = null

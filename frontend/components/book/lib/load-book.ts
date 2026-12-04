@@ -6,6 +6,8 @@ const MAX_CACHED_BOOKS = 3
 interface BookLoad {
   content: Promise<BookContent>
   listeners: Set<(percent: number) => void>
+  // Last reported percent, replayed to a reader that joins midway.
+  percent: number
 }
 
 const bookLoads = new Map<string, BookLoad>()
@@ -40,12 +42,18 @@ async function fetchBook(
   const decoder = new TextDecoder()
   let text = ''
   let received = 0
+  let reported = 0
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
     received += value.length
     text += decoder.decode(value, { stream: true })
-    onProgress(Math.min(99, Math.round((received / total) * 100)))
+    // Once per percent, not per chunk: each report re-renders the reader.
+    const percent = Math.min(99, Math.round((received / total) * 100))
+    if (percent !== reported) {
+      reported = percent
+      onProgress(percent)
+    }
   }
   text += decoder.decode()
 
@@ -68,14 +76,15 @@ export async function parseBook(
     bookLoads.delete(url)
     bookLoads.set(url, load)
   } else {
-    const listeners = new Set<(percent: number) => void>()
-    load = {
-      listeners,
+    const current: BookLoad = {
+      listeners: new Set(),
+      percent: 0,
       content: fetchBook(url, force ? 'reload' : 'default', (percent) => {
-        for (const listener of listeners) listener(percent)
+        current.percent = percent
+        for (const listener of current.listeners) listener(percent)
       }),
     }
-    const current = load
+    load = current
     bookLoads.set(url, current)
     while (bookLoads.size > MAX_CACHED_BOOKS) {
       bookLoads.delete(bookLoads.keys().next().value!)
@@ -86,7 +95,10 @@ export async function parseBook(
     })
   }
 
-  if (onProgress) load.listeners.add(onProgress)
+  if (onProgress) {
+    load.listeners.add(onProgress)
+    if (load.percent > 0) onProgress(load.percent)
+  }
   try {
     return await load.content
   } finally {

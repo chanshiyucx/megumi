@@ -83,6 +83,7 @@ export function VideoLibrary({ selectedLibrary }: VideoLibraryProps) {
           aria-label="视频列表"
           className="flex-1"
           data={videos}
+          computeItemKey={(_index, item) => item.id}
           itemContent={(_index, item) => (
             <VideoItem
               video={item}

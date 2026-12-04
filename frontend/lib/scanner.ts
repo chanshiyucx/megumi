@@ -25,9 +25,10 @@ function parseBookText(text: string): BookContent {
 
 async function fetchBook(
   url: string,
+  cache: RequestCache,
   onProgress: (percent: number) => void,
 ): Promise<BookContent> {
-  const res = await fetch(url)
+  const res = await fetch(url, { cache })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)
 
   const total = Number(res.headers.get('content-length')) || 0
@@ -76,7 +77,7 @@ export async function parseBook(
     const listeners = new Set<(percent: number) => void>()
     load = {
       listeners,
-      content: fetchBook(url, (percent) => {
+      content: fetchBook(url, force ? 'reload' : 'default', (percent) => {
         for (const listener of listeners) listener(percent)
       }),
     }
@@ -94,9 +95,6 @@ export async function parseBook(
   if (onProgress) load.listeners.add(onProgress)
   try {
     return await load.content
-  } catch (error) {
-    console.error('Failed to parse book:', error)
-    return { lines: [], chapters: [] }
   } finally {
     if (onProgress) load.listeners.delete(onProgress)
   }

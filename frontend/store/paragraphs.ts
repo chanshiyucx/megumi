@@ -12,6 +12,7 @@ type LoadStatus = 'idle' | 'loading' | 'ready' | 'failed'
 interface ParagraphsState {
   paragraphs: Record<string, ParagraphFavorite>
   status: LoadStatus
+  refreshFailed: boolean
   // Favorites a reader could not find in the current text of their book
   // (device-local; refreshed whenever a reader matches that book).
   missing: Record<string, true>
@@ -50,6 +51,7 @@ export const useParagraphsStore = create<ParagraphsState>()(
     return {
       paragraphs: {},
       status: 'idle',
+      refreshFailed: false,
       missing: {},
 
       ensureLoaded: async () => {
@@ -62,14 +64,20 @@ export const useParagraphsStore = create<ParagraphsState>()(
         if (refreshLoad) return refreshLoad
         const seq = localWriteSeq
         refreshLoad = (async () => {
-          if (get().status !== 'ready') set({ status: 'loading' })
+          set({
+            status: get().status === 'ready' ? 'ready' : 'loading',
+            refreshFailed: false,
+          })
           try {
             const paragraphs = await fetchRemoteParagraphs()
             if (seq !== localWriteSeq) return
             set({ paragraphs, status: 'ready' })
           } catch (error) {
             console.error('Failed to fetch paragraphs:', error)
-            if (get().status !== 'ready') set({ status: 'failed' })
+            set({
+              status: get().status === 'ready' ? 'ready' : 'failed',
+              refreshFailed: true,
+            })
           } finally {
             refreshLoad = null
           }

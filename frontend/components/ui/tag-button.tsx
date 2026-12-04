@@ -5,6 +5,7 @@ import { cn } from '@/lib/style'
 
 interface TagButtonProps {
   'aria-label'?: string
+  'aria-pressed'?: boolean
   className?: string
   onClick: () => void
   children: ReactNode

@@ -28,6 +28,7 @@ export function VideoPlayer({
   const video = useLibraryStore((state) => state.videos[videoId])
   const containerRef = useRef<HTMLDivElement>(null)
   const mediaRef = useRef<HTMLVideoElement>(null)
+  const handledPlayRequest = useRef(0)
   const [playing, setPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState((video?.durationMs ?? 0) / 1000)
@@ -42,7 +43,14 @@ export function VideoPlayer({
 
   useEffect(() => {
     const media = mediaRef.current
-    if (!media || !active || playRequest === 0) return
+    if (
+      !media ||
+      !active ||
+      !playRequest ||
+      playRequest === handledPlayRequest.current
+    )
+      return
+    handledPlayRequest.current = playRequest
     media.currentTime = 0
     setCurrentTime(0)
     void media.play().catch(() => {})
@@ -103,7 +111,11 @@ export function VideoPlayer({
           onClick={togglePlayback}
           title={playing ? '暂停' : '播放'}
         >
-          {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+          {playing ? (
+            <Pause className="h-4 w-4" />
+          ) : (
+            <Play className="h-4 w-4" />
+          )}
         </Button>
         <span className="shrink-0 text-xs tabular-nums">
           {formatTime(currentTime)} / {formatTime(duration)}

@@ -1,4 +1,5 @@
 import { type MouseEvent } from 'react'
+import { Button } from '@/components/ui/button'
 import { TagOverlay } from '@/components/ui/tag-overlay'
 import { useTagReveal } from '@/hooks/use-tag-reveal'
 import { cn } from '@/lib/style'
@@ -66,13 +67,26 @@ export function GridItem({
       onContextMenu={onContextMenu}
       {...gestures}
     >
-      <img
-        src={cover}
-        alt={title}
-        decoding="async"
-        loading={loading}
-        className={cn('h-full w-full object-cover', deleted && 'grayscale')}
-      />
+      <Button
+        aria-current={isSelected || undefined}
+        className="block h-full w-full rounded-none bg-transparent hover:bg-transparent focus-visible:-outline-offset-4"
+        onClick={(event) => {
+          // Pointer clicks and taps go on to the card's own handlers. This
+          // one is for the keyboard and assistive tech, which carry no click
+          // count.
+          if (event.detail > 0) return
+          event.stopPropagation()
+          onClick()
+        }}
+      >
+        <img
+          src={cover}
+          alt={title}
+          decoding="async"
+          loading={loading}
+          className={cn('h-full w-full object-cover', deleted && 'grayscale')}
+        />
+      </Button>
       <TagOverlay
         layout="card"
         open={open}

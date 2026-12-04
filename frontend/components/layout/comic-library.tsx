@@ -127,6 +127,7 @@ export function ComicLibrary({ selectedLibrary }: ComicLibraryProps) {
           <VirtuosoGrid
             className="flex-1"
             data={comics}
+            computeItemKey={(_index, item) => item.id}
             itemContent={renderComicItem}
             listClassName={COVER_GRID_CLASS}
             increaseViewportBy={600}

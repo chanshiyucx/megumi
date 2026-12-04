@@ -8,7 +8,7 @@ import {
 } from 'react'
 import type { ComicStripHandle } from '@/components/ui/comic-strip'
 import { createComicProgress } from '@/lib/progress'
-import { SHORTCUTS } from '@/lib/shortcuts'
+import { SHORTCUTS, shouldIgnoreShortcut } from '@/lib/shortcuts'
 import { useLibraryStore } from '@/store/library'
 import { useProgressStore, watchProgress } from '@/store/progress'
 import { useTabsStore } from '@/store/tabs'
@@ -145,10 +145,7 @@ export function useComicReadingSession({
     if (!comic || !images.length) return
     const nextIndex = clampIndex(savedIndex, images.length)
     if (nextIndex === savedIndex) return
-    updateComicProgress(
-      comic.id,
-      createComicProgress(nextIndex, images.length),
-    )
+    updateComicProgress(comic.id, createComicProgress(nextIndex, images.length))
   }, [comic, images.length, savedIndex, updateComicProgress])
 
   const jumpTo = (index?: number) => {
@@ -196,11 +193,7 @@ export function useComicReadingSession({
     const targetImage = getTagTargetImage()
     if (!targetImage) return
 
-    void updateComicImageTags(
-      comic.id,
-      targetImage.path,
-      tagsFor(targetImage),
-    )
+    void updateComicImageTags(comic.id, targetImage.path, tagsFor(targetImage))
   }
 
   const toggleTargetImageStarred = () => {
@@ -246,7 +239,7 @@ export function useComicReadingSession({
   }
 
   const handleKeyDown = useEffectEvent((e: KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (shouldIgnoreShortcut(e)) return
     if (!comic) return
 
     if (surface.kind === 'reader') {
@@ -273,7 +266,7 @@ export function useComicReadingSession({
       return
     }
 
-    if (activeTab) return
+    if (!previewActive) return
 
     switch (e.code) {
       case SHORTCUTS.continueReading:

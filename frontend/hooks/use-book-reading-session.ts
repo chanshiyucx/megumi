@@ -9,7 +9,7 @@ import type { BookTextHandle } from '@/components/layout/book-reader'
 import { useParagraphFavorites } from '@/hooks/use-paragraph-favorites'
 import { createBookProgress } from '@/lib/progress'
 import { parseBook } from '@/lib/scanner'
-import { SHORTCUTS } from '@/lib/shortcuts'
+import { SHORTCUTS, shouldIgnoreShortcut } from '@/lib/shortcuts'
 import { useLibraryStore } from '@/store/library'
 import { useProgressStore, watchProgress } from '@/store/progress'
 import { useTabsStore } from '@/store/tabs'
@@ -30,6 +30,7 @@ interface BookData {
 interface UseBookReadingSessionOptions {
   bookId: string
   surface: 'library' | 'tab'
+  readerVisible: boolean
   // Moves the reader to a line once that book's content is loaded.
   jumpRequest?: JumpRequest
 }
@@ -37,19 +38,22 @@ interface UseBookReadingSessionOptions {
 export function useBookReadingSession({
   bookId,
   surface,
+  readerVisible,
   jumpRequest,
 }: UseBookReadingSessionOptions) {
   const bookTextRef = useRef<BookTextHandle>(null)
   const [isTocCollapsed, setTocCollapsed] = useState(true)
   const [bookData, setBookData] = useState<BookData | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-  const [loadProgress, setLoadProgress] = useState(0)
+  const [loadState, setLoadState] = useState<{
+    path: string
+    status: 'loading' | 'ready' | 'failed'
+    percent: number
+  }>()
+  const [retry, setRetry] = useState(0)
 
   const book = useLibraryStore((s) => s.books[bookId])
   const updateBookTags = useLibraryStore((s) => s.updateBookTags)
-  const updateBookChapterTags = useLibraryStore(
-    (s) => s.updateBookChapterTags,
-  )
+  const updateBookChapterTags = useLibraryStore((s) => s.updateBookChapterTags)
   const getBookChapters = useLibraryStore((s) => s.getBookChapters)
   const bookRefreshToken = useLibraryStore(
     (s) => s.bookRefreshTokens[bookId] ?? 0,
@@ -58,15 +62,21 @@ export function useBookReadingSession({
   const addTab = useTabsStore((s) => s.addTab)
   const setActiveTab = useTabsStore((s) => s.setActiveTab)
 
+  const path = book?.path
   const content = bookData?.bookId === bookId ? bookData.content : null
+  const currentLoad = path && loadState?.path === path ? loadState : undefined
+  const isLoading = !currentLoad || currentLoad.status === 'loading'
+  const loadError = currentLoad?.status === 'failed'
+  const chapters = book?.chapters.length ? book.chapters : content?.chapters
   const lines = content?.lines ?? EMPTY_LINES
 
   const updateBookProgress = useProgressStore((s) => s.updateBookProgress)
   // Only what the header and TOC show is subscribed to: the position itself
   // changes with every line scrolled past.
-  const currentChapterTitle = useProgressStore(
-    (s) => s.books[bookId]?.currentChapterTitle ?? '',
-  )
+  const currentChapter = useProgressStore((s) => {
+    const line = s.books[bookId]?.current ?? 0
+    return chapters?.findLast((chapter) => chapter.lineIndex <= line)
+  })
   const percent = useProgressStore((s) =>
     Math.round(s.books[bookId]?.percent ?? 0),
   )
@@ -75,26 +85,27 @@ export function useBookReadingSession({
   const dismissRemote = useProgressStore((s) => s.dismissRemote)
   // The reader is on screen: the tab in front, or the library with no tab
   // over it. Another device's newer position is then offered, not applied.
-  const showsPosition = surface === 'tab' ? activeTab === bookId : !activeTab
+  const showsPosition =
+    surface === 'tab' ? activeTab === bookId : readerVisible && !activeTab
 
-  const refreshTokenRef = useRef({ bookId, token: bookRefreshToken })
+  const refreshTokenRef = useRef({ bookId, token: bookRefreshToken, retry })
   const handledJumpRef = useRef(0)
   // The line the text has at the top, last reported or jumped to, and the
   // loaded text it is a line of.
   const shownRef = useRef<{ content: BookContent; line: number } | null>(null)
 
   const jumpTo = (targetIndex?: number) => {
-    if (!book || !content) return
+    if (!book || !content?.lines.length || !showsPosition) return
 
     // Read the store, not this render: a jump request and the restore after
     // loading run in the same commit, and the restore must aim where the
     // jump just moved the progress rather than where it was before.
-    const index =
-      targetIndex ?? useProgressStore.getState().books[bookId]?.current ?? 0
+    const saved = useProgressStore.getState().books[bookId]?.current ?? 0
+    const index = Math.max(0, Math.min(targetIndex ?? saved, lines.length - 1))
     const newProgress = createBookProgress(
       index,
       content.lines.length,
-      content.chapters,
+      chapters ?? [],
     )
     updateBookProgress(book.id, newProgress)
     shownRef.current = { content, line: index }
@@ -110,52 +121,63 @@ export function useBookReadingSession({
 
   useEffect(() => {
     if (!jumpRequest || jumpRequest.id !== bookId) return
-    if (handledJumpRef.current === jumpRequest.seq || !content) return
+    if (
+      handledJumpRef.current === jumpRequest.seq ||
+      !lines.length ||
+      !showsPosition
+    )
+      return
     // A paragraph jump waits until favorites are loaded and matched; one whose
     // paragraph is gone from the text is dropped.
     if (jumpRequest.paragraphId && !paragraphFavorites.ready) return
     handledJumpRef.current = jumpRequest.seq
     const index = resolveJump(jumpRequest)
     if (index !== undefined) jumpToFn(index)
-  }, [bookId, content, jumpRequest, paragraphFavorites.ready])
+  }, [
+    bookId,
+    lines.length,
+    jumpRequest,
+    paragraphFavorites.ready,
+    showsPosition,
+  ])
 
   useEffect(() => {
-    if (!book?.path) return
+    if (!path) return
 
     const previousRefresh = refreshTokenRef.current
     const force =
       previousRefresh.bookId === bookId &&
-      bookRefreshToken > previousRefresh.token
-    refreshTokenRef.current = { bookId, token: bookRefreshToken }
+      (bookRefreshToken > previousRefresh.token ||
+        retry > previousRefresh.retry)
+    refreshTokenRef.current = { bookId, token: bookRefreshToken, retry }
 
     let cancelled = false
     const load = async () => {
-      setIsLoading(true)
-      setLoadProgress(0)
+      setLoadState({ path, status: 'loading', percent: 0 })
       try {
         const [data, chapters] = await Promise.all([
-          parseBook(book.path, {
+          parseBook(path, {
             force,
             onProgress: (percent) => {
-              if (!cancelled) setLoadProgress(percent)
+              if (!cancelled) setLoadState({ path, status: 'loading', percent })
             },
           }),
           getBookChapters(bookId, { force }),
         ])
-        // The parsed text is shared with other readers of this book.
-        const content = { lines: data.lines, chapters }
-        if (!cancelled) setBookData({ bookId, content })
-      } catch (e) {
-        console.error('Failed to load book', e)
+        if (cancelled) return
+        setBookData({ bookId, content: { lines: data.lines, chapters } })
+        setLoadState({ path, status: 'ready', percent: 100 })
+      } catch (error) {
+        if (cancelled) return
+        console.error('Failed to load book:', error)
+        setLoadState({ path, status: 'failed', percent: 0 })
       }
-      // Not in a finally block: the React Compiler skips functions with one.
-      if (!cancelled) setIsLoading(false)
     }
     void load()
     return () => {
       cancelled = true
     }
-  }, [bookId, book?.path, bookRefreshToken, getBookChapters])
+  }, [bookId, path, bookRefreshToken, getBookChapters, retry])
 
   useEffect(() => {
     if (!showsPosition) return
@@ -168,28 +190,28 @@ export function useBookReadingSession({
   // changed meanwhile: read in another tab or the library, or taken from
   // another device while out of view.
   useLayoutEffect(() => {
-    if (!showsPosition || !content) return
+    if (!showsPosition || !content?.lines.length) return
     const shown = shownRef.current
     const saved = useProgressStore.getState().books[bookId]?.current ?? 0
     if (shown?.content !== content || shown.line !== saved) jumpToFn()
   }, [bookId, content, showsPosition])
 
   const trackTopLine = (lineIndex: number) => {
-    if (!book || !content) return
+    if (!book || !content?.lines.length || !showsPosition) return
 
     shownRef.current = { content, line: lineIndex }
     const newProgress = createBookProgress(
       lineIndex,
       content.lines.length,
-      content.chapters,
+      chapters ?? [],
     )
     updateBookProgress(book.id, newProgress)
   }
 
   const jumpToRemote = () => {
-    if (!remoteProgress || !content) return
+    if (!remoteProgress || !content?.lines.length || !showsPosition) return
     acceptRemote('books', bookId)
-    jumpTo(Math.min(remoteProgress.current, content.lines.length - 1))
+    jumpTo(remoteProgress.current)
   }
 
   const keepLocalPosition = () => {
@@ -232,10 +254,9 @@ export function useBookReadingSession({
   }
 
   const handleKeyDown = useEffectEvent((e: KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (shouldIgnoreShortcut(e)) return
     if (!book) return
-    if (surface === 'tab' && activeTab !== book.id) return
-    if (surface === 'library' && activeTab) return
+    if (!showsPosition) return
 
     switch (e.code) {
       case SHORTCUTS.toggleToc:
@@ -262,12 +283,14 @@ export function useBookReadingSession({
 
   return {
     book,
-    content,
     lines,
     percent,
-    currentChapterTitle,
+    chapters,
+    currentChapter,
     isLoading,
-    loadProgress,
+    loadError,
+    loadProgress: currentLoad?.percent ?? 0,
+    retryLoad: () => setRetry((attempt) => attempt + 1),
     isTocCollapsed,
     bookTextRef,
     closeToc,
@@ -278,7 +301,7 @@ export function useBookReadingSession({
     toggleBookDeleted,
     toggleBookStarred,
     toggleChapterStarred,
-    remoteProgress,
+    remoteProgress: showsPosition && lines.length ? remoteProgress : undefined,
     jumpToRemote,
     keepLocalPosition,
     starredLines: paragraphFavorites.starredLines,

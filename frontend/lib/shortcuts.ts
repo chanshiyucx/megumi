@@ -1,5 +1,5 @@
 // Single source of truth for keyboard shortcuts. Values are `KeyboardEvent.code`
-// (layout-independent). Every handler ignores meta/ctrl/alt combos.
+// (layout-independent).
 
 export const SHORTCUTS = {
   // Global — tab bar & layout
@@ -21,5 +21,23 @@ export const SHORTCUTS = {
   // Image preview navigation
   prevImage: 'ArrowLeft',
   nextImage: 'ArrowRight',
-  closePreview: 'Escape',
 } as const
+
+export function shouldIgnoreShortcut(event: KeyboardEvent) {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey
+  ) {
+    return true
+  }
+
+  const target = event.target
+  if (!(target instanceof Element)) return false
+  return Boolean(
+    target.closest('input, textarea, select, dialog[open]') ||
+    (target instanceof HTMLElement && target.isContentEditable),
+  )
+}

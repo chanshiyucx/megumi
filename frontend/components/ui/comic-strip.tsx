@@ -176,7 +176,7 @@ export const ComicStrip = forwardRef<ComicStripHandle, ComicStripProps>(
 
                 return (
                   <StripPage
-                    key={image.filename}
+                    key={image.path}
                     comicId={comicId}
                     image={image}
                     orientation={orientation}

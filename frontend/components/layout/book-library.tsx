@@ -82,7 +82,7 @@ interface BookLibraryProps {
 
 export function BookLibrary({ selectedLibrary }: BookLibraryProps) {
   const setNavStatus = useUIStore((s) => s.setNavStatus)
-  const { middleClass, readerClass, openReader } = usePanelNav()
+  const { middleClass, readerClass, readerVisible, openReader } = usePanelNav()
 
   const authorId = useUIStore(
     (s) => s.navStatus[selectedLibrary.id]?.authorId ?? '',
@@ -151,7 +151,14 @@ export function BookLibrary({ selectedLibrary }: BookLibraryProps) {
       </div>
 
       <div className={cn('min-h-0 min-w-0 flex-1', readerClass)}>
-        {bookId && <BookReader bookId={bookId} surface="library" showReading />}
+        {bookId && (
+          <BookReader
+            bookId={bookId}
+            surface="library"
+            readerVisible={readerVisible}
+            showReading
+          />
+        )}
       </div>
     </div>
   )

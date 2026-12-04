@@ -24,6 +24,7 @@ function TabContent({ tab, isActive, isImmersive }: TabContentProps) {
 
   return (
     <div
+      inert={!isActive}
       className={cn(
         'bg-surface fixed inset-0 z-100',
         // Not display: none, which drops the layout and makes a whole book

@@ -1,7 +1,7 @@
 import { Star, StepForward, Trash2 } from 'lucide-react'
 import { useEffect, useEffectEvent } from 'react'
 import { Button } from '@/components/ui/button'
-import { SHORTCUTS } from '@/lib/shortcuts'
+import { SHORTCUTS, shouldIgnoreShortcut } from '@/lib/shortcuts'
 import { cn } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
 import { useTabsStore } from '@/store/tabs'
@@ -40,7 +40,7 @@ export function VideoPanel({
   }
 
   const handleKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.metaKey || event.ctrlKey || event.altKey || activeTab || !video)
+    if (shouldIgnoreShortcut(event) || activeTab || !readerVisible || !video)
       return
     switch (event.code) {
       case SHORTCUTS.continueReading:

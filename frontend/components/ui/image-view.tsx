@@ -1,4 +1,13 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { X } from 'lucide-react'
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react'
+import { Button } from '@/components/ui/button'
 import { GridItem } from '@/components/ui/grid-item'
 import { useStarBurst } from '@/components/ui/star-burst'
 import { TagOverlay } from '@/components/ui/tag-overlay'
@@ -201,8 +210,27 @@ function ImagePreview({
   onClose,
 }: ImagePreviewProps) {
   const currentImage = images[index]
+  const dialogRef = useRef<HTMLDialogElement>(null)
   const touchStartRef = useRef<{ x: number; y: number } | null>(null)
   const starBurst = useStarBurst()
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    const opener = document.activeElement
+    dialog.showModal()
+    return () => {
+      dialog.close()
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true })
+    }
+  }, [])
+
+  const toggleStar = () => {
+    if (!currentImage) return
+    const starred = !currentImage.starred
+    void onTags(comicId, currentImage.path, { starred })
+    return starred
+  }
 
   const goPrev = () => {
     if (index <= 0) return
@@ -220,36 +248,35 @@ function ImagePreview({
   const gestures = usePressGestures({
     onTap: onClose,
     onDoubleTap: (press) => {
-      if (!currentImage) return
-      const starred = !currentImage.starred
-      void onTags(comicId, currentImage.path, { starred })
-      starBurst.show(press.x, press.y, starred)
+      const starred = toggleStar()
+      if (starred !== undefined) starBurst.show(press.x, press.y, starred)
     },
   })
 
-  const handleKeyDown = useEffectEvent((e: KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return
-    if (index < 0) return
+  const handleKeyDown = (event: KeyboardEvent<HTMLDialogElement>) => {
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey
+    )
+      return
 
-    switch (e.code) {
+    switch (event.code) {
       case SHORTCUTS.prevImage:
+        event.preventDefault()
         goPrev()
         break
       case SHORTCUTS.nextImage:
+        event.preventDefault()
         goNext()
         break
-      case SHORTCUTS.closePreview:
-        onClose()
+      case SHORTCUTS.toggleImageStarred:
+        if (!event.repeat) toggleStar()
         break
     }
-  })
-
-  useEffect(() => {
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [])
+  }
 
   const wheelRef = useRef({
     dx: 0,
@@ -298,10 +325,12 @@ function ImagePreview({
 
   // Not React's onWheel: that listener is passive and cannot preventDefault.
   useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
     const wheel = wheelRef.current
-    window.addEventListener('wheel', handleWheel, { passive: false })
+    dialog.addEventListener('wheel', handleWheel, { passive: false })
     return () => {
-      window.removeEventListener('wheel', handleWheel)
+      dialog.removeEventListener('wheel', handleWheel)
       clearTimeout(wheel.timer)
     }
   }, [])
@@ -345,21 +374,41 @@ function ImagePreview({
   if (!currentImage) return null
 
   return (
-    <div
-      className="relative flex h-full w-full touch-manipulation flex-col"
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
-      {...gestures}
+    <dialog
+      ref={dialogRef}
+      aria-label="图片预览"
+      className="bg-base text-text fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-hidden overscroll-none"
+      onKeyDown={handleKeyDown}
+      onCancel={(event) => {
+        event.preventDefault()
+        onClose()
+      }}
     >
-      <SingleImage
-        // Re-key per page so a hover from the last page does not carry over.
-        key={currentImage.filename}
-        comicId={comicId}
-        image={currentImage}
-        onTags={onTags}
-      />
-      {starBurst.node}
-    </div>
+      <Button
+        aria-label="关闭图片预览"
+        className="bg-base/90 absolute right-3 bottom-3 z-20 h-8 w-8 shadow"
+        onClick={onClose}
+      >
+        <X className="h-5 w-5" />
+      </Button>
+      <div
+        className="relative flex h-full w-full touch-manipulation flex-col"
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={() => {
+          touchStartRef.current = null
+        }}
+        {...gestures}
+      >
+        <SingleImage
+          key={currentImage.path}
+          comicId={comicId}
+          image={currentImage}
+          onTags={onTags}
+        />
+        {starBurst.node}
+      </div>
+    </dialog>
   )
 }
 
@@ -389,19 +438,13 @@ export function ImagePreviewOverlay({
   if (!isVisible) return null
 
   return (
-    <div
-      role="dialog"
-      aria-label="图片预览"
-      className="bg-base fixed inset-0 z-100 flex items-center justify-center"
-    >
-      <ImagePreview
-        comicId={comicId}
-        images={images}
-        index={index}
-        onIndexChange={onIndexChange}
-        onTags={onTags}
-        onClose={onClose}
-      />
-    </div>
+    <ImagePreview
+      comicId={comicId}
+      images={images}
+      index={index}
+      onIndexChange={onIndexChange}
+      onTags={onTags}
+      onClose={onClose}
+    />
   )
 }

@@ -166,6 +166,7 @@ export function ComicPanel({
             key={`${comicId}:${gridStartForComic?.seq ?? 0}`}
             className="flex-1"
             data={images}
+            computeItemKey={(_index, item) => item.path}
             initialTopMostItemIndex={gridStartForComic?.index ?? 0}
             itemContent={renderGridImage}
             listClassName="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))]"

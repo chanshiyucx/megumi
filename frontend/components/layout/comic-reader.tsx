@@ -58,6 +58,7 @@ function TableOfContents({
   return (
     <div
       ref={tocRef}
+      inert={isCollapsed}
       className={cn(
         'bg-base absolute right-0 bottom-0 left-0 z-100 border-t',
         'transition-[transform,opacity] duration-300 ease-in-out',
@@ -71,7 +72,7 @@ function TableOfContents({
         <ScrollArea ref={scrollRef} orientation="horizontal" className="flex">
           {images.map((img) => (
             <div
-              key={img.filename}
+              key={img.path}
               data-index={img.index}
               className="w-25 shrink-0"
             >
@@ -204,6 +205,8 @@ export function ComicReader({ comicId }: ComicReaderProps) {
           <Button
             className="hover:bg-overlay h-6 w-6 bg-transparent"
             onClick={toggleToc}
+            aria-label={isTocCollapsed ? '展开目录' : '收起目录'}
+            aria-expanded={!isTocCollapsed}
             onMouseDown={(e) => {
               e.stopPropagation()
             }}

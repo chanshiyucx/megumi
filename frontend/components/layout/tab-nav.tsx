@@ -22,7 +22,7 @@ import {
 import { useEffect, useEffectEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { SHORTCUTS } from '@/lib/shortcuts'
+import { SHORTCUTS, shouldIgnoreShortcut } from '@/lib/shortcuts'
 import { cn } from '@/lib/style'
 import { useTabsStore, type Tab } from '@/store/tabs'
 import { useUIStore } from '@/store/ui'
@@ -57,20 +57,24 @@ function TabItem({ tab, isActive, onSelect, onRemove }: TabItemProps) {
     <div
       ref={setNodeRef}
       style={style}
-      {...attributes}
       {...listeners}
       className={cn(
         'bg-surface hover:bg-overlay group flex max-w-50 min-w-37.5 cursor-grab items-center gap-2 rounded-sm px-3 py-1 text-sm',
         isActive && 'bg-overlay text-love',
         isDragging && 'z-10 cursor-grabbing opacity-80',
       )}
-      onClick={() => {
-        onSelect(tab.id)
-      }}
     >
-      <span className="flex-1 truncate">{tab.title}</span>
       <Button
-        className="h-4 w-4 bg-transparent opacity-0 group-hover:opacity-100"
+        aria-current={isActive ? 'page' : undefined}
+        className="min-w-0 flex-1 justify-start bg-transparent text-inherit"
+        {...attributes}
+        onClick={() => onSelect(tab.id)}
+      >
+        <span className="truncate">{tab.title}</span>
+      </Button>
+      <Button
+        aria-label={`关闭 ${tab.title}`}
+        className="h-4 w-4 bg-transparent opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
         onPointerDown={(e) => {
           e.stopPropagation()
         }}
@@ -139,12 +143,13 @@ export function TabNav() {
   }
 
   const handleKeyDown = useEffectEvent((e: KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey) return
+    if (shouldIgnoreShortcut(e)) return
 
     switch (e.code) {
       case SHORTCUTS.toggleImmersive:
-        e.preventDefault() // Prevent page scrolling
-        toggleImmersive()
+        // Reserve Space for immersive mode even when a button is focused.
+        e.preventDefault()
+        if (!e.repeat) toggleImmersive()
         break
       case SHORTCUTS.closeTab:
         removeTab(activeTab)

@@ -382,9 +382,7 @@ function BookText({
 
   const scrollToLine = (lineIndex: number) => {
     const scroller = scrollerRef.current
-    const line = textRef.current?.children[lineIndex] as
-      | HTMLElement
-      | undefined
+    const line = textRef.current?.children[lineIndex] as HTMLElement | undefined
     if (!scroller || !line) return
     scroller.scrollTop = line.offsetTop
     jumpRef.current = { line: lineIndex, top: scroller.scrollTop }
@@ -537,7 +535,7 @@ function BookText({
 
 interface TableOfContentsProps {
   chapters: Chapter[]
-  currentChapterTitle: string
+  currentChapterLine?: number
   isCollapsed: boolean
   onSelect: (lineIndex: number) => void
   onToggleFavorite: (chapter: Chapter) => void
@@ -546,7 +544,7 @@ interface TableOfContentsProps {
 
 function TableOfContents({
   chapters,
-  currentChapterTitle,
+  currentChapterLine,
   isCollapsed,
   onSelect,
   onToggleFavorite,
@@ -569,6 +567,7 @@ function TableOfContents({
   return (
     <div
       ref={tocRef}
+      inert={isCollapsed}
       className={cn(
         'bg-base absolute top-8 left-0 z-100 h-full w-64 transition-transform duration-300 ease-in-out',
         isCollapsed ? '-translate-x-full' : 'translate-x-0',
@@ -577,37 +576,33 @@ function TableOfContents({
       <ScrollArea ref={scrollRef} viewportClassName="h-full" className="pb-12">
         {chapters.map((chapter) => {
           const isFavorite = chapter.starred
-          const isActiveLine = currentChapterTitle === chapter.title
+          const isActiveLine = currentChapterLine === chapter.lineIndex
           return (
             <div
               key={chapter.lineIndex}
               data-active={isActiveLine || undefined}
-              className="group hover:bg-overlay flex w-full cursor-pointer items-center gap-2 px-4 py-2 text-left text-sm"
-              onClick={() => {
-                onSelect(chapter.lineIndex)
-              }}
+              className="group hover:bg-overlay flex w-full items-center gap-2 px-4 text-sm"
             >
-              <span
+              <Button
+                aria-current={isActiveLine ? 'location' : undefined}
                 className={cn(
-                  'min-w-0 flex-1 truncate',
+                  'min-w-0 flex-1 justify-start bg-transparent py-2',
                   isActiveLine && 'text-love',
                 )}
+                onClick={() => onSelect(chapter.lineIndex)}
               >
-                {chapter.title}
-              </span>
-              <button
-                type="button"
+                <span className="truncate">{chapter.title}</span>
+              </Button>
+              <Button
                 className={cn(
-                  'shrink-0 transition-opacity',
+                  'shrink-0 bg-transparent transition-opacity focus-visible:opacity-100',
                   isFavorite
                     ? 'opacity-100'
                     : 'opacity-0 group-hover:opacity-100',
                 )}
                 title="收藏章节"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onToggleFavorite(chapter)
-                }}
+                aria-pressed={isFavorite}
+                onClick={() => onToggleFavorite(chapter)}
               >
                 <Star
                   className={cn(
@@ -615,7 +610,7 @@ function TableOfContents({
                     isFavorite && 'text-love fill-gold/80',
                   )}
                 />
-              </button>
+              </Button>
             </div>
           )
         })}
@@ -627,6 +622,8 @@ function TableOfContents({
 interface BookReaderProps {
   bookId: string
   surface: 'library' | 'tab'
+  // Whether the library's reader column is on screen (phones hide it).
+  readerVisible?: boolean
   showReading?: boolean
   jumpRequest?: JumpRequest
 }
@@ -634,17 +631,20 @@ interface BookReaderProps {
 export function BookReader({
   bookId,
   surface,
+  readerVisible = true,
   showReading = false,
   jumpRequest,
 }: BookReaderProps) {
   const {
     book,
-    content,
     lines,
     percent,
-    currentChapterTitle,
+    chapters,
+    currentChapter,
     isLoading,
     loadProgress,
+    loadError,
+    retryLoad,
     isTocCollapsed,
     bookTextRef,
     closeToc,
@@ -660,37 +660,52 @@ export function BookReader({
     keepLocalPosition,
     starredLines,
     toggleLines,
-  } = useBookReadingSession({ bookId, surface, jumpRequest })
+  } = useBookReadingSession({ bookId, surface, readerVisible, jumpRequest })
 
   if (!book) return null
 
-  if (!content) {
+  if (!lines.length) {
     return (
       <div className="bg-surface text-subtle flex h-full w-full flex-col items-center justify-center gap-3">
-        {isLoading && (
-          <>
+        {isLoading ? (
+          <div
+            role="status"
+            aria-label="正在加载正文"
+            className="flex flex-col items-center gap-3"
+          >
             <Spinner size="large" />
             {loadProgress > 0 && (
               <span className="text-xs tabular-nums">{loadProgress}%</span>
             )}
+          </div>
+        ) : loadError ? (
+          <>
+            <p role="status" className="text-sm">
+              正文加载失败
+            </p>
+            <Button className="h-7 px-3" onClick={retryLoad}>
+              重试
+            </Button>
           </>
+        ) : (
+          <p role="status" className="text-sm">
+            暂无正文
+          </p>
         )}
       </div>
     )
   }
 
   const imageBaseUrl = getBookImageBaseUrl(book.path)
-  // The store's chapters carry live star toggles; content.chapters is the
-  // snapshot taken when the book loaded.
-  const chapters = book.chapters.length ? book.chapters : content.chapters
-  const favoriteChapters = chapters.filter((chapter) => chapter.starred)
+  const favoriteChapters = chapters?.filter((chapter) => chapter.starred) ?? []
+  const heading = currentChapter?.title || book.title
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden">
-      {content.chapters && (
+      {chapters && chapters.length > 0 && (
         <TableOfContents
           chapters={chapters}
-          currentChapterTitle={currentChapterTitle}
+          currentChapterLine={currentChapter?.lineIndex}
           isCollapsed={isTocCollapsed}
           onSelect={jumpTo}
           onToggleFavorite={toggleChapterStarred}
@@ -706,8 +721,9 @@ export function BookReader({
             onMouseDown={(e) => {
               e.stopPropagation()
             }}
-            title="展开目录"
-            disabled={!content.chapters.length}
+            title={isTocCollapsed ? '展开目录' : '收起目录'}
+            aria-expanded={!isTocCollapsed}
+            disabled={!chapters?.length}
           >
             <SquareMenu className="h-4 w-4" />
           </Button>
@@ -746,11 +762,8 @@ export function BookReader({
           </Button>
         </div>
 
-        <h3
-          className="min-w-0 truncate text-left"
-          title={currentChapterTitle || book.title}
-        >
-          {currentChapterTitle || book.title}
+        <h3 className="min-w-0 truncate text-left" title={heading}>
+          {heading}
         </h3>
 
         <div className="flex shrink-0 gap-2 whitespace-nowrap">
@@ -758,11 +771,13 @@ export function BookReader({
             <span className="tabular-nums">
               {loadProgress > 0 ? `${loadProgress}%` : '刷新中'}
             </span>
+          ) : loadError ? (
+            <Button className="h-6 px-2 text-xs" onClick={retryLoad}>
+              刷新失败，重试
+            </Button>
           ) : percent > 0 ? (
             <span>{percent}%</span>
-          ) : (
-            null
-          )}
+          ) : null}
         </div>
       </div>
 

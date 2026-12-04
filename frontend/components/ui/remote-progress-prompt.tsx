@@ -8,7 +8,6 @@ interface RemoteProgressPromptProps {
   onDismiss: () => void
 }
 
-// Offers to jump to a newer position from another device; never automatic.
 export function RemoteProgressPrompt({
   label,
   onJump,

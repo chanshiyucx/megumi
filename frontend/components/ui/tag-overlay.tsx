@@ -10,7 +10,6 @@ interface TagOverlayProps {
   deleted?: boolean
   onStar?: () => void
   onDelete?: () => void
-  // Collapses the reveal after a tag is toggled.
   onClose?: () => void
   // 'bar' overlays a top bar (title | star) on a full-size page;
   // 'card' pins the icons to the top corners with the title as a bottom caption.

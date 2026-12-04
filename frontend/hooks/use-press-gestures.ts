@@ -6,7 +6,6 @@ const TAP_SLOP = 16 // a press may wiggle this much and still be a "tap"
 const GAP_SLOP = 40 // the two taps may land this far apart
 
 export interface Press {
-  // 'mouse', 'pen' or 'touch'.
   pointerType: string
   x: number
   y: number

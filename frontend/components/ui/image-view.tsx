@@ -17,7 +17,6 @@ import { SHORTCUTS } from '@/lib/shortcuts'
 import { cn } from '@/lib/style'
 import type { FileTags, Image } from '@/types/library'
 
-// Min horizontal travel (px) for a touch drag to count as a prev/next swipe.
 const SWIPE_THRESHOLD = 50
 // A trackpad swipe flips once its horizontal scroll reaches this. The rest of
 // the gesture (momentum) is ignored until WHEEL_IDLE_MS of quiet, or until
@@ -236,7 +235,6 @@ function ImagePreview({
     onIndexChange(index + 1)
   }
 
-  // Tap closes the preview, double tap toggles the star.
   const gestures = usePressGestures({
     onTap: onClose,
     onDoubleTap: (press) => {
@@ -406,7 +404,6 @@ interface ImagePreviewOverlayProps {
   // Index of the previewed page; < 0 keeps the overlay closed.
   index: number
   onIndexChange: (index: number) => void
-  // A tap or click anywhere (or Escape) closes the overlay.
   onClose: () => void
   onTags: (id: string, imageKey: string, tags: FileTags) => Promise<void>
 }

@@ -16,7 +16,6 @@ interface VideoPanelProps {
   playRequest: number
 }
 
-/** Toolbar and inline player; shared with the favorites view. */
 export function VideoPanel({
   videoId,
   className,

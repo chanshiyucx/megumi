@@ -13,7 +13,6 @@ export interface ComicStripHandle {
   // Last reported page, or the jump target.
   currentIndex: () => number
   jumpTo: (index?: number) => void
-  // Smoothly moves one page forward (1) or back (-1); see getStepOffset.
   step: (direction: 1 | -1) => void
 }
 
@@ -119,7 +118,6 @@ export const ComicStrip = forwardRef<ComicStripHandle, ComicStripProps>(
       step,
     ])
 
-    // Tap opens the preview, double tap toggles the star.
     const pageOf = (press: Press) => {
       const page =
         press.target instanceof Element

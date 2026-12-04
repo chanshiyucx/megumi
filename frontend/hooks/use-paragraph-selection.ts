@@ -1,7 +1,6 @@
 import { useEffect, useEffectEvent, useState, type RefObject } from 'react'
 
 export interface ParagraphSelection {
-  // Paragraph (line) indices touched by the selection, in order.
   lines: number[]
   // Anchor point for the floating button, relative to the container.
   x: number

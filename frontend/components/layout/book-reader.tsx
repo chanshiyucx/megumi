@@ -95,7 +95,6 @@ const BookLine = memo(function BookLine({
     <p
       data-line-index={index}
       className={cn(
-        // pr-6 keeps text clear of the favorites rail beside the scrollbar.
         LINE_MEASURE_CLASS,
         'text-text pr-6 pb-4 pl-4 font-serif leading-relaxed wrap-break-word whitespace-pre-wrap',
         starred &&
@@ -116,8 +115,6 @@ interface ParagraphFavoriteButtonProps {
   onToggle: () => void
 }
 
-// Floats over the selection (docked at the bottom on touch screens) and toggles
-// favorites on every paragraph it touches.
 function ParagraphFavoriteButton({
   x,
   y,
@@ -172,7 +169,6 @@ interface MarkerGroup {
   label: string
 }
 
-// Merges markers whose buttons would overlap on a rail `railHeight` tall.
 function groupMarkers(markers: FavoriteMarker[], railHeight: number) {
   const sorted = [...markers].sort((a, b) => a.top - b.top)
   const minGap = railHeight > 0 ? (MARKER_SIZE_PX / railHeight) * 100 : 0
@@ -211,8 +207,6 @@ interface FavoriteRailProps {
   onJump: (lineIndex: number) => void
 }
 
-// Rail beside the scrollbar: favorited chapters (dashes) and paragraph runs
-// (dots), the reading position, and passed favorites dimmed. Click to jump.
 function FavoriteRail({
   bookId,
   markers,
@@ -290,7 +284,6 @@ function FavoriteRail({
   )
 }
 
-// First line whose bottom is below the scroller's top edge.
 function topVisibleLine(scroller: HTMLElement, text: HTMLElement) {
   const items = text.children
   const top = scroller.scrollTop

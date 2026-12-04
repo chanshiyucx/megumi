@@ -9,7 +9,6 @@ interface TagIconProps {
   className?: string
 }
 
-/** Outline when inactive; gold star or muted trash when active. */
 export function TagIcon({ kind, active, className }: TagIconProps) {
   if (kind === 'star') {
     return (

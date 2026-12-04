@@ -14,11 +14,9 @@ interface ComicPanelProps {
   comicId: string
   className?: string
   readerVisible: boolean
-  // Moves the panel to a page once that comic's images are loaded.
   jumpRequest?: JumpRequest
 }
 
-/** Toolbar, page grid / strip and preview; shared with the favorites view. */
 export function ComicPanel({
   comicId,
   className,

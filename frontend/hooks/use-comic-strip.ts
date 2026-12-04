@@ -353,7 +353,6 @@ export function useComicStrip({
   const pendingJumpRef = useRef<number | null>(initialIndex)
   const frameRef = useRef<number | null>(null)
   const pendingScrollOffsetRef = useRef(0)
-  // Last scroll direction.
   const directionRef = useRef<1 | -1>(1)
   // Target of an in-flight smooth step, so repeated steps chain from it.
   const stepTargetRef = useRef<number | null>(null)

@@ -31,7 +31,6 @@ interface UseBookReadingSessionOptions {
   bookId: string
   surface: 'library' | 'tab'
   readerVisible: boolean
-  // Moves the reader to a line once that book's content is loaded.
   jumpRequest?: JumpRequest
 }
 

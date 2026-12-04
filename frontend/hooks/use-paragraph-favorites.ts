@@ -85,7 +85,6 @@ export function useParagraphFavorites(
     return result
   }, [favorites, index])
 
-  // line index -> favorite ids underlined there
   const favoritesByLine = new Map<number, string[]>()
   for (const [id, match] of matches) {
     if (!match) continue

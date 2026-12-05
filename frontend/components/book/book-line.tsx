@@ -26,6 +26,9 @@ interface BookLineProps {
   line: string
   index?: number
   starred?: boolean
+  // Neighbouring lines also favorited: the wash runs on into them.
+  starredBefore?: boolean
+  starredAfter?: boolean
 }
 
 // Explicit memo: a favorite toggle rebuilds the list; only changed lines
@@ -35,6 +38,8 @@ export const BookLine = memo(function BookLine({
   line,
   index,
   starred,
+  starredBefore,
+  starredAfter,
 }: BookLineProps) {
   const imageFilename = parseBookImageFilename(line)
   const imageUrl =
@@ -102,8 +107,19 @@ export const BookLine = memo(function BookLine({
       className={cn(
         LINE_MEASURE_CLASS,
         'text-text pr-6 pb-4 pl-4 font-serif leading-relaxed wrap-break-word whitespace-pre-wrap',
+        // A faint wash behind the text, unlike the rail's solid bars. It
+        // reaches a little past the text on every side (into pl-4, pr-6 and
+        // pb-4) and runs on unbroken into favorited neighbours.
         starred &&
-          'decoration-love/70 underline decoration-1 underline-offset-[0.3em]',
+          'before:bg-love/10 relative isolate before:absolute before:left-2 before:right-4 before:-z-10',
+        starred &&
+          (starredBefore
+            ? 'before:top-0'
+            : 'before:-top-1.5 before:rounded-t-md'),
+        starred &&
+          (starredAfter
+            ? 'before:bottom-0'
+            : 'before:bottom-2.5 before:rounded-b-md'),
       )}
     >
       {line}

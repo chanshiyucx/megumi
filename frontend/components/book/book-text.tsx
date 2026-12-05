@@ -59,7 +59,6 @@ export interface BookTextHandle {
 
 interface BookTextProps {
   ref: Ref<BookTextHandle>
-  bookId: string
   imageBaseUrl: string | null
   lines: readonly string[]
   onTopLineChange: (lineIndex: number) => void
@@ -75,7 +74,6 @@ interface BookTextProps {
  */
 export function BookText({
   ref,
-  bookId,
   imageBaseUrl,
   lines,
   onTopLineChange,
@@ -93,8 +91,12 @@ export function BookText({
       lineIndex < lines.length && !parseBookImageFilename(lines[lineIndex]),
   )
   const [railRight, setRailRight] = useState(OVERLAY_SCROLLBAR_RAIL_OFFSET_PX)
-  // Each line's top as a share (0-100) of the scroll height, for the rail.
-  const [lineTops, setLineTops] = useState<number[] | null>(null)
+  // Each line's top and bottom as a share (0-100) of the scroll height, for
+  // the rail.
+  const [lineSpans, setLineSpans] = useState<{
+    tops: number[]
+    bottoms: number[]
+  } | null>(null)
   // The last jump's line and resulting scrollTop. It holds until the user
   // scrolls: reflows put the line back on top, and scrolls fired by the jump
   // or reflow are not reported as reading progress.
@@ -159,12 +161,14 @@ export function BookText({
       // A hidden reader measures 0; keep what it had.
       if (!total || !scroller.clientHeight) return
       if (jumpRef.current) scrollToLine(jumpRef.current.line)
-      setLineTops(
-        Array.from(
-          text.children,
-          (line) => ((line as HTMLElement).offsetTop / total) * 100,
-        ),
-      )
+      const tops: number[] = []
+      const bottoms: number[] = []
+      for (const child of text.children) {
+        const line = child as HTMLElement
+        tops.push((line.offsetTop / total) * 100)
+        bottoms.push(((line.offsetTop + line.offsetHeight) / total) * 100)
+      }
+      setLineSpans({ tops, bottoms })
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -174,21 +178,24 @@ export function BookText({
     }
   }, [lines])
 
-  const topOf = (lineIndex: number) => lineTops?.[lineIndex] ?? 0
+  const topOf = (lineIndex: number) => lineSpans?.tops[lineIndex] ?? 0
+  const bottomOf = (lineIndex: number) => lineSpans?.bottoms[lineIndex] ?? 0
 
   const markers: FavoriteMarker[] = []
-  if (lineTops) {
+  if (lineSpans) {
     for (const chapter of favoriteChapters) {
       markers.push({
         key: `chapter-${chapter.lineIndex}`,
         kind: 'chapter',
         lineIndex: chapter.lineIndex,
         top: topOf(chapter.lineIndex),
+        bottom: topOf(chapter.lineIndex),
         label: `章节：${chapter.title}`,
       })
     }
 
-    // One dot per run of consecutive favorited paragraphs.
+    // One bar per run of consecutive favorited paragraphs, from the first
+    // one's top to the last one's bottom.
     const sorted = [...starredLines].sort((a, b) => a - b)
     for (let i = 0; i < sorted.length;) {
       const start = sorted[i]
@@ -204,6 +211,7 @@ export function BookText({
         kind: 'paragraph',
         lineIndex: start,
         top: topOf(start),
+        bottom: bottomOf(end),
         label:
           count > 1
             ? `${excerpt(lines[start])}（共 ${count} 段）`
@@ -217,7 +225,10 @@ export function BookText({
       ref={contentRef}
       className="book-reader-content relative min-h-0 flex-1"
     >
-      <div ref={scrollerRef} className="relative h-full overflow-y-auto">
+      <div
+        ref={scrollerRef}
+        className="scrollbar-visible relative h-full overflow-y-auto"
+      >
         <div ref={textRef} className="py-16">
           {lines.map((line, index) => (
             <BookLine
@@ -226,14 +237,14 @@ export function BookText({
               line={line}
               index={index}
               starred={starredLines.has(index)}
+              starredBefore={starredLines.has(index - 1)}
+              starredAfter={starredLines.has(index + 1)}
             />
           ))}
         </div>
       </div>
       <FavoriteRail
-        bookId={bookId}
         markers={markers}
-        topOf={topOf}
         right={railRight}
         onJump={onJump}
       />

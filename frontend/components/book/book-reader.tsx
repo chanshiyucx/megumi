@@ -153,7 +153,6 @@ export function BookReader({
 
       <BookText
         key={bookId}
-        bookId={bookId}
         imageBaseUrl={imageBaseUrl}
         ref={bookTextRef}
         lines={lines}

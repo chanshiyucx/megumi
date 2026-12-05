@@ -64,7 +64,8 @@ function TableOfContents({
           <Virtuoso
             ref={listRef}
             aria-label="漫画目录"
-            className="scrollbar-hide"
+            // Horizontal Virtuoso sets no scroller height, unlike vertical.
+            className="scrollbar-hide h-full"
             horizontalDirection
             minOverscanItemCount={1}
             data={images}

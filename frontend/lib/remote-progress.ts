@@ -1,5 +1,5 @@
 import { apiReadOptional, apiRequest, apiWrite } from '@/lib/api'
-import { isNonNegativeInt, isPositiveFinite, isPlainObject } from '@/lib/guards'
+import { isNonNegativeInt, isPlainObject, isPositiveFinite } from '@/lib/guards'
 import type { BookProgress, ComicProgress } from '@/types/library'
 
 export interface ProgressSnapshot {

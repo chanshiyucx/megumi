@@ -10,8 +10,8 @@ import {
 export const DOUBLE_MS = 320 // max gap from first tap up to second tap down
 export const LONG_PRESS_MS = 500 // a press held this long is a long press, not a tap
 export const TAP_SLOP = 16 // a press may wiggle this much and still be a "tap"
-export const GAP_SLOP_MOUSE = 40 // mouse double-click distance tolerance
-export const GAP_SLOP_TOUCH = 56 // touch double-tap distance tolerance
+const GAP_SLOP_MOUSE = 40 // mouse double-click distance tolerance
+const GAP_SLOP_TOUCH = 56 // touch double-tap distance tolerance
 
 export interface Press {
   pointerType: string
@@ -293,14 +293,19 @@ export function usePressGestures({
   )
 
   return useMemo(() => {
-    const getMachine = () =>
-      (machineRef.current ??= createPressGestureMachine(
-        () => handlersRef.current,
-        {
-          setTimeout: (fn, delayMs) => window.setTimeout(fn, delayMs),
-          clearTimeout: (id) => window.clearTimeout(id),
-        },
-      ))
+    // Not `??=`: the React Compiler can't compile it yet.
+    const getMachine = () => {
+      if (!machineRef.current) {
+        machineRef.current = createPressGestureMachine(
+          () => handlersRef.current,
+          {
+            setTimeout: (fn, delayMs) => window.setTimeout(fn, delayMs),
+            clearTimeout: (id) => window.clearTimeout(id),
+          },
+        )
+      }
+      return machineRef.current
+    }
 
     return {
       onPointerDown: (e: PointerEvent) => getMachine().onPointerDown(e),

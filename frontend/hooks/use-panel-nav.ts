@@ -9,7 +9,7 @@ export function openMiddleOnPhone() {
   ui.setMiddleCollapsed(false)
 }
 
-export function openReaderOnPhone() {
+function openReaderOnPhone() {
   if (!isPhoneViewport()) return
   useUIStore.getState().setMiddleCollapsed(true)
 }

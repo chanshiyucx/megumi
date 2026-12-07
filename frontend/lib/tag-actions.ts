@@ -1,3 +1,4 @@
+import { getOwn } from '@/lib/guards'
 import {
   patchRemoteTags,
   type RemoteTags,
@@ -34,7 +35,7 @@ function fieldKey(target: TagTarget, field: TagField) {
 
 export function readRemoteTags(remoteTags: RemoteTags, target: TagTarget) {
   const bucket = tagBucket(remoteTags, target)
-  return Object.hasOwn(bucket, target.targetId) ? bucket[target.targetId] : {}
+  return getOwn(bucket, target.targetId) ?? {}
 }
 
 export function applyFileTags(item: TaggableItem, tags: FileTags) {

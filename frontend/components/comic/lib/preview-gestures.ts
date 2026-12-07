@@ -1,7 +1,7 @@
 export const SWIPE_THRESHOLD = 50
-export const WHEEL_THRESHOLD = 60
+const WHEEL_THRESHOLD = 60
 export const WHEEL_IDLE_MS = 200
-export const WHEEL_RISE = 6
+const WHEEL_RISE = 6
 
 export type TouchSwipeAction = 'next' | 'prev' | 'close' | null
 

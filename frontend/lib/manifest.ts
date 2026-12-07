@@ -130,7 +130,7 @@ export function bookDetailKeyFor(key: string) {
   return detailKeyFor(stem)
 }
 
-export function filenameFromKey(key: string) {
+function filenameFromKey(key: string) {
   return key.split('/').pop() ?? key
 }
 

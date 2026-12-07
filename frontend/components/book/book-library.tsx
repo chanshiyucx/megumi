@@ -1,8 +1,9 @@
-import { useMemo } from 'react'
 import { Book as BookIcon, Folder, Star, Trash2 } from 'lucide-react'
+import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { usePanelNav } from '@/hooks/use-panel-nav'
+import { pickById } from '@/lib/guards'
 import { selectOrderedByTag } from '@/lib/library-queries'
 import { cn, LIST_COLUMN_CLASS } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
@@ -97,7 +98,7 @@ export function BookLibrary({ selectedLibrary }: BookLibraryProps) {
   const booksById = useLibraryStore((s) => s.books)
 
   const authors = useMemo(
-    () => (authorIds ?? []).map((id) => authorsById[id]).filter(Boolean),
+    () => pickById(authorIds, authorsById),
     [authorIds, authorsById],
   )
   const books = useMemo(

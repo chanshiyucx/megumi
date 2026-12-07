@@ -76,21 +76,21 @@ const FAVORITES_NAV_KEYS = [
 
 const LIBRARY_NAV_KEYS = ['comicId', 'authorId', 'bookId', 'videoId'] as const
 
-export const sanitizeThemeMode = (theme: unknown): ThemeMode =>
+const sanitizeThemeMode = (theme: unknown): ThemeMode =>
   theme === 'dark' ? 'dark' : 'light'
 
-export const sanitizeComicLibraryViewMode = (
+const sanitizeComicLibraryViewMode = (
   viewMode: unknown,
 ): ComicLibraryViewMode => (viewMode === 'scroll' ? 'scroll' : 'grid')
 
-export const sanitizeComicLibrarySortMode = (
+const sanitizeComicLibrarySortMode = (
   sortMode: unknown,
 ): ComicLibrarySortMode => {
   if (sortMode === 'created-desc' || sortMode === 'title') return sortMode
   return 'created-asc'
 }
 
-export const sanitizeFavoritesNav = (value: unknown): FavoritesNavStatus => {
+const sanitizeFavoritesNav = (value: unknown): FavoritesNavStatus => {
   const status = isPlainObject(value) ? value : {}
   const category = FAVORITE_CATEGORIES.find((item) => item === status.category)
   return {

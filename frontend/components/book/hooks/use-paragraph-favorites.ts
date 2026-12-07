@@ -94,14 +94,16 @@ export function useParagraphFavorites(
   const hasFavorites = favorites.length > 0
 
   // Skip NFKC-normalizing & indexing the whole book when it has no favorites.
-  // Depend only on boolean `hasFavorites` and `content` (never `favorites.length`
-  // or `book.chapters` whose `starred` flags mutate) so toggling stars gets a
-  // 100% matchCache hit and never re-indexes the book.
-  const index = useMemo(() => {
-    if (!content || !hasFavorites) return null
-    return getOrBuildIndex(content, fallbackChapters)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- fallbackChapters only seeds empty content.chapters on first build
-  }, [content, hasFavorites])
+  // Depends on boolean `hasFavorites`, not `favorites.length`. A star toggle
+  // gives `fallbackChapters` a new identity, but the index is cached per
+  // `content`, so the same index comes back and matchCache stays warm.
+  const index = useMemo(
+    () =>
+      content && hasFavorites
+        ? getOrBuildIndex(content, fallbackChapters)
+        : null,
+    [content, hasFavorites, fallbackChapters],
+  )
 
   const matches = useMemo(() => {
     const result = new Map<string, ParagraphMatch | null>()

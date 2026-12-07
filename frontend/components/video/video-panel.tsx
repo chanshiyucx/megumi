@@ -61,6 +61,7 @@ export function VideoPanel({
               className="h-6 w-6"
               onClick={openTab}
               title="在标签页中打开"
+              aria-label="在标签页中打开"
             >
               <StepForward className="h-4 w-4" />
             </Button>

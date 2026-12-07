@@ -74,7 +74,11 @@ function TabItem({ tab, isActive, onSelect, onRemove }: TabItemProps) {
       </Button>
       <Button
         aria-label={`关闭 ${tab.title}`}
-        className="h-4 w-4 bg-transparent opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+        className={cn(
+          'h-5 w-5 shrink-0 bg-transparent focus-visible:opacity-100',
+          !isActive &&
+            '[@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100',
+        )}
         onPointerDown={(e) => {
           e.stopPropagation()
         }}
@@ -129,6 +133,13 @@ export function TabNav() {
   useShortcuts((e) => {
     switch (e.code) {
       case SHORTCUTS.toggleImmersive:
+        // Let an active or fullscreen video player own Space for play/pause.
+        if (
+          document.fullscreenElement ||
+          document.querySelector('[data-video-active="true"]')
+        ) {
+          break
+        }
         // Keep Space for immersive mode even when a button is focused.
         e.preventDefault()
         if (!e.repeat) toggleImmersive()
@@ -149,12 +160,24 @@ export function TabNav() {
     }
   })
 
+  const sidebarLabel = activeTab
+    ? '返回主页'
+    : isSidebarCollapsed
+      ? '展开左边栏'
+      : '折叠左边栏'
+  const middleLabel = activeTab
+    ? '返回主页'
+    : isMiddleCollapsed
+      ? '展开中间栏'
+      : '折叠中间栏'
+
   return (
     <div className="bg-base flex h-8 shrink-0 items-center gap-2 border-b px-3">
       <Button
         className="h-6 w-6"
         onClick={handleSidebar}
-        title={activeTab ? '返回主页' : '折叠/展开左边栏'}
+        title={sidebarLabel}
+        aria-label={sidebarLabel}
       >
         {isSidebarCollapsed ? (
           <PanelLeftDashed className="h-4 w-4" />
@@ -166,7 +189,8 @@ export function TabNav() {
       <Button
         className="h-6 w-6"
         onClick={handleMiddle}
-        title={activeTab ? '返回主页' : '折叠/展开中间栏'}
+        title={middleLabel}
+        aria-label={middleLabel}
       >
         {isMiddleCollapsed ? (
           <InspectionPanel className="h-4 w-4" />

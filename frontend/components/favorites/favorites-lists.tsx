@@ -135,6 +135,7 @@ function FavoriteRow({
       <Button
         className="h-8 w-6 bg-transparent"
         title={label}
+        aria-label={label}
         aria-pressed={starred}
         onClick={onToggle}
       >
@@ -224,6 +225,16 @@ export function FavoriteVideos({
   )
 }
 
+const IMAGE_GROUP_ROW_ESTIMATE_PX = 200
+const IMAGE_GROUP_COLUMNS_ESTIMATE = 3
+
+function estimateImageGroupHeight(count: number) {
+  return (
+    Math.max(1, Math.ceil(count / IMAGE_GROUP_COLUMNS_ESTIMATE)) *
+    IMAGE_GROUP_ROW_ESTIMATE_PX
+  )
+}
+
 export function FavoriteImages({
   groups,
   selectedKey,
@@ -238,10 +249,23 @@ export function FavoriteImages({
   const updateTags = useLibraryStore((state) => state.updateComicImageTags)
   return (
     <GroupedList label="收藏图片" hasItems={groups.length > 0} status={status}>
-      {groups.map(({ comic, images }) => (
+      {groups.map(({ comic, images }, index) => (
         <section key={comic.id}>
           <GroupHeader title={comic.title} count={images.length} />
-          <div className={COVER_GRID_CLASS}>
+          {/* Defer off-screen groups on the grid itself so GroupHeader stays sticky. */}
+          <div
+            className={cn(
+              COVER_GRID_CLASS,
+              index > 0 && '[content-visibility:auto]',
+            )}
+            style={
+              index > 0
+                ? {
+                    containIntrinsicSize: `auto none auto ${estimateImageGroupHeight(images.length)}px`,
+                  }
+                : undefined
+            }
+          >
             {images.map((image) => (
               <div
                 key={image.path}
@@ -250,6 +274,7 @@ export function FavoriteImages({
                 <GridImage
                   comicId={comic.id}
                   image={image}
+                  loading="lazy"
                   isSelected={selectedKey === image.path}
                   revealTags
                   onClick={() => onSelect(comic, image)}

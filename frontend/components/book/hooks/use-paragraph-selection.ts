@@ -1,4 +1,10 @@
-import { useEffect, useEffectEvent, useState, type RefObject } from 'react'
+import {
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react'
 
 export interface ParagraphSelection {
   lines: number[]
@@ -17,6 +23,20 @@ function lineElementOf(node: Node) {
   return element?.closest<HTMLElement>('[data-line-index]') ?? null
 }
 
+function sameSelection(
+  a: ParagraphSelection | null,
+  b: ParagraphSelection | null,
+) {
+  if (a === b) return true
+  if (!a || !b) return false
+  if (a.docked !== b.docked || a.lines.length !== b.lines.length) return false
+  if (!a.docked && (a.x !== b.x || a.y !== b.y)) return false
+  for (let i = 0; i < a.lines.length; i += 1) {
+    if (a.lines[i] !== b.lines[i]) return false
+  }
+  return true
+}
+
 /**
  * Tracks the selection inside `containerRef` as the whole paragraphs it touches
  * (elements with `data-line-index`, filtered by `isSelectable`).
@@ -26,6 +46,10 @@ export function useParagraphSelection(
   isSelectable: (lineIndex: number) => boolean,
 ) {
   const [selection, setSelection] = useState<ParagraphSelection | null>(null)
+  const activeRef = useRef<{ active: boolean; docked: boolean }>({
+    active: false,
+    docked: false,
+  })
 
   const read = useEffectEvent((): ParagraphSelection | null => {
     const container = containerRef.current
@@ -57,21 +81,29 @@ export function useParagraphSelection(
     }
     if (!lines.length) return null
 
+    const docked = window.matchMedia('(pointer: coarse)').matches
+    if (docked) {
+      return { lines, x: 0, y: 0, docked: true }
+    }
+
     const rect = range.getBoundingClientRect()
     const box = container.getBoundingClientRect()
-    const docked = window.matchMedia('(pointer: coarse)').matches
     return {
       lines,
-      x: Math.min(
-        Math.max(rect.left + rect.width / 2 - box.left, BUTTON_EDGE_MARGIN),
-        box.width - BUTTON_EDGE_MARGIN,
+      x: Math.round(
+        Math.min(
+          Math.max(rect.left + rect.width / 2 - box.left, BUTTON_EDGE_MARGIN),
+          box.width - BUTTON_EDGE_MARGIN,
+        ),
       ),
       // Keep the button inside the reader when the selection runs off-screen.
-      y: Math.min(
-        Math.max(rect.top - box.top, BUTTON_EDGE_MARGIN),
-        box.height - BUTTON_EDGE_MARGIN,
+      y: Math.round(
+        Math.min(
+          Math.max(rect.top - box.top, BUTTON_EDGE_MARGIN),
+          box.height - BUTTON_EDGE_MARGIN,
+        ),
       ),
-      docked,
+      docked: false,
     }
   })
 
@@ -84,22 +116,36 @@ export function useParagraphSelection(
       if (frame !== null) return
       frame = requestAnimationFrame(() => {
         frame = null
-        setSelection(read())
+        const next = read()
+        activeRef.current = {
+          active: next !== null,
+          docked: next?.docked ?? false,
+        }
+        setSelection((prev) => (sameSelection(prev, next) ? prev : next))
       })
+    }
+    const handleScroll = () => {
+      // Scrolling never creates a selection and never moves a docked button.
+      if (!activeRef.current.active || activeRef.current.docked) return
+      schedule()
     }
 
     document.addEventListener('selectionchange', schedule)
     // Capture: scroll events don't bubble from the inner scroller.
-    container.addEventListener('scroll', schedule, true)
+    container.addEventListener('scroll', handleScroll, {
+      capture: true,
+      passive: true,
+    })
     return () => {
       if (frame !== null) cancelAnimationFrame(frame)
       document.removeEventListener('selectionchange', schedule)
-      container.removeEventListener('scroll', schedule, true)
+      container.removeEventListener('scroll', handleScroll, { capture: true })
     }
   }, [containerRef])
 
   const clear = () => {
     document.getSelection()?.removeAllRanges()
+    activeRef.current = { active: false, docked: false }
     setSelection(null)
   }
 

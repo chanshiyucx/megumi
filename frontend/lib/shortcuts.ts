@@ -18,6 +18,13 @@ export const SHORTCUTS = {
   // Image preview navigation
   prevImage: 'ArrowLeft',
   nextImage: 'ArrowRight',
+
+  // Video player
+  togglePlayback: 'Space',
+  seekBackward: 'ArrowLeft',
+  seekForward: 'ArrowRight',
+  toggleFullscreen: 'KeyF',
+  toggleMuted: 'KeyM',
 } as const
 
 export function shouldIgnoreShortcut(event: KeyboardEvent) {

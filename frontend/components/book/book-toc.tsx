@@ -67,12 +67,13 @@ export function TableOfContents({
               </Button>
               <Button
                 className={cn(
-                  'shrink-0 bg-transparent transition-opacity focus-visible:opacity-100',
+                  'h-7 w-7 shrink-0 bg-transparent transition-opacity focus-visible:opacity-100',
                   isFavorite
                     ? 'opacity-100'
-                    : 'opacity-0 group-hover:opacity-100',
+                    : 'opacity-60 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100',
                 )}
                 title="收藏章节"
+                aria-label={`收藏章节：${chapter.title}`}
                 aria-pressed={isFavorite}
                 onClick={() => onToggleFavorite(chapter)}
               >

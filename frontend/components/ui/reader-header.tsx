@@ -53,6 +53,7 @@ export function TagToggleButtons({
       <Button
         className="h-6 w-6"
         title="标记删除"
+        aria-label="标记删除"
         aria-pressed={deleted}
         onClick={onToggleDeleted}
       >
@@ -61,6 +62,7 @@ export function TagToggleButtons({
       <Button
         className="h-6 w-6"
         title="标记收藏"
+        aria-label="标记收藏"
         aria-pressed={starred}
         onClick={onToggleStarred}
       >

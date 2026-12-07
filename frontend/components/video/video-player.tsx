@@ -1,8 +1,39 @@
-import { Expand, Pause, Play } from 'lucide-react'
+import { Expand, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { useShortcuts } from '@/hooks/use-shortcuts'
+import { SHORTCUTS } from '@/lib/shortcuts'
 import { useLibraryStore } from '@/store/library'
 import { formatClock } from './lib/format-clock'
+
+const SEEK_STEP_SECONDS = 5
+
+type WebkitFullscreenVideo = HTMLVideoElement & {
+  webkitSupportsFullscreen?: boolean
+  webkitEnterFullscreen?: () => void
+  webkitExitFullscreen?: () => void
+  webkitDisplayingFullscreen?: boolean
+}
+
+function isButtonLikeTarget(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    Boolean(target.closest('button, a[href], [role="button"]'))
+  )
+}
+
+function tryWebkitFullscreen(media: WebkitFullscreenVideo | null) {
+  if (!media) return
+  try {
+    if (media.webkitDisplayingFullscreen) {
+      media.webkitExitFullscreen?.()
+    } else if (media.webkitSupportsFullscreen !== false) {
+      media.webkitEnterFullscreen?.()
+    }
+  } catch {
+    // Safari throws synchronously when metadata is not ready or gesture expired.
+  }
+}
 
 interface VideoPlayerProps {
   videoId: string
@@ -20,8 +51,20 @@ export function VideoPlayer({
   const mediaRef = useRef<HTMLVideoElement>(null)
   const handledPlayRequest = useRef(0)
   const [playing, setPlaying] = useState(false)
+  const [muted, setMuted] = useState(false)
+  const [isFullscreen, setIsFullscreen] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState((video?.durationMs ?? 0) / 1000)
+
+  useEffect(() => {
+    const syncFullscreen = () => {
+      setIsFullscreen(document.fullscreenElement === containerRef.current)
+    }
+    document.addEventListener('fullscreenchange', syncFullscreen)
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreen)
+    }
+  }, [])
 
   useEffect(() => {
     const media = mediaRef.current
@@ -46,8 +89,6 @@ export function VideoPlayer({
     void media.play().catch(() => {})
   }, [active, playRequest, videoId])
 
-  if (!video) return null
-
   const togglePlayback = () => {
     const media = mediaRef.current
     if (!media) return
@@ -58,17 +99,67 @@ export function VideoPlayer({
   const seek = (seconds: number) => {
     const media = mediaRef.current
     if (!media) return
-    media.currentTime = seconds
-    setCurrentTime(seconds)
+    const limit = Number.isFinite(media.duration) ? media.duration : duration
+    const target = Math.max(0, Math.min(seconds, Math.max(limit, 0)))
+    media.currentTime = target
+    setCurrentTime(target)
   }
 
-  const enterFullscreen = () => {
-    void containerRef.current?.requestFullscreen()
+  const toggleMuted = () => {
+    const media = mediaRef.current
+    if (!media) return
+    media.muted = !media.muted
+    setMuted(media.muted)
   }
+
+  const toggleFullscreen = () => {
+    const container = containerRef.current
+    const media = mediaRef.current as WebkitFullscreenVideo | null
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {})
+      return
+    }
+    if (container?.requestFullscreen) {
+      void container.requestFullscreen().catch(() => {
+        tryWebkitFullscreen(media)
+      })
+      return
+    }
+    tryWebkitFullscreen(media)
+  }
+
+  useShortcuts((event) => {
+    if (!active || !video) return
+    switch (event.code) {
+      case SHORTCUTS.togglePlayback:
+        // Let focused buttons keep native Space activation (WAI-ARIA button pattern).
+        if (isButtonLikeTarget(event.target)) break
+        event.preventDefault()
+        if (!event.repeat) togglePlayback()
+        break
+      case SHORTCUTS.seekBackward:
+        event.preventDefault()
+        seek((mediaRef.current?.currentTime ?? currentTime) - SEEK_STEP_SECONDS)
+        break
+      case SHORTCUTS.seekForward:
+        event.preventDefault()
+        seek((mediaRef.current?.currentTime ?? currentTime) + SEEK_STEP_SECONDS)
+        break
+      case SHORTCUTS.toggleFullscreen:
+        if (!event.repeat) toggleFullscreen()
+        break
+      case SHORTCUTS.toggleMuted:
+        if (!event.repeat) toggleMuted()
+        break
+    }
+  })
+
+  if (!video) return null
 
   return (
     <div
       ref={containerRef}
+      data-video-active={active || undefined}
       className="flex h-full min-h-0 w-full flex-col bg-black"
     >
       <video
@@ -76,12 +167,14 @@ export function VideoPlayer({
         key={video.id}
         src={video.path}
         poster={video.cover}
+        muted={muted}
         preload="metadata"
         playsInline
         className="h-0 min-h-0 w-full flex-1 cursor-pointer object-contain"
         onClick={togglePlayback}
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
+        onVolumeChange={(event) => setMuted(event.currentTarget.muted)}
         onTimeUpdate={(event) =>
           setCurrentTime(event.currentTarget.currentTime)
         }
@@ -102,6 +195,7 @@ export function VideoPlayer({
           className="h-8 w-8 bg-transparent text-white hover:bg-white/15"
           onClick={togglePlayback}
           title={playing ? '暂停' : '播放'}
+          aria-label={playing ? '暂停' : '播放'}
         >
           {playing ? (
             <Pause className="h-4 w-4" />
@@ -124,10 +218,35 @@ export function VideoPlayer({
         />
         <Button
           className="h-8 w-8 bg-transparent text-white hover:bg-white/15"
-          onClick={enterFullscreen}
-          title="全屏"
+          onClick={(event) => {
+            toggleMuted()
+            if (event.detail > 0) event.currentTarget.blur()
+          }}
+          title={muted ? '取消静音' : '静音'}
+          aria-label={muted ? '取消静音' : '静音'}
+          aria-pressed={muted}
         >
-          <Expand className="h-4 w-4" />
+          {muted ? (
+            <VolumeX className="h-4 w-4" />
+          ) : (
+            <Volume2 className="h-4 w-4" />
+          )}
+        </Button>
+        <Button
+          className="h-8 w-8 bg-transparent text-white hover:bg-white/15"
+          onClick={(event) => {
+            toggleFullscreen()
+            if (event.detail > 0) event.currentTarget.blur()
+          }}
+          title={isFullscreen ? '退出全屏' : '全屏'}
+          aria-label={isFullscreen ? '退出全屏' : '全屏'}
+          aria-pressed={isFullscreen}
+        >
+          {isFullscreen ? (
+            <Minimize className="h-4 w-4" />
+          ) : (
+            <Expand className="h-4 w-4" />
+          )}
         </Button>
       </div>
     </div>

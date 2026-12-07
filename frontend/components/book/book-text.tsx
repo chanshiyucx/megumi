@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type Ref,
+  type RefObject,
 } from 'react'
 import type { Chapter } from '@/types/library'
 import { BookLine, parseBookImageFilename } from './book-line'
@@ -18,6 +19,7 @@ const OVERLAY_SCROLLBAR_RAIL_OFFSET_PX = 8
 const MARKER_LABEL_LENGTH = 40
 // Slack for fractional scroll offsets when checking the end of the text.
 const END_SLOP_PX = 2
+const EMPTY_MARKERS: FavoriteMarker[] = []
 
 function topVisibleLine(scroller: HTMLElement, text: HTMLElement) {
   const items = text.children
@@ -53,6 +55,220 @@ function excerpt(line: string) {
     : text
 }
 
+interface MarkerSpec {
+  key: string
+  kind: 'chapter' | 'paragraph'
+  startLine: number
+  endLine: number
+  label: string
+}
+
+function buildMarkerSpecs(
+  lines: readonly string[],
+  favoriteChapters: Chapter[],
+  starredLines: ReadonlySet<number>,
+): MarkerSpec[] {
+  if (!favoriteChapters.length && !starredLines.size) return []
+  const specs: MarkerSpec[] = []
+  for (const chapter of favoriteChapters) {
+    specs.push({
+      key: `chapter-${chapter.lineIndex}`,
+      kind: 'chapter',
+      startLine: chapter.lineIndex,
+      endLine: chapter.lineIndex,
+      label: `章节：${chapter.title}`,
+    })
+  }
+
+  // One bar per run of consecutive favorited paragraphs, from the first
+  // one's top to the last one's bottom.
+  const sorted = [...starredLines].sort((a, b) => a - b)
+  for (let i = 0; i < sorted.length; ) {
+    const start = sorted[i]
+    let end = start
+    while (sorted[i + 1] === end + 1) {
+      end += 1
+      i += 1
+    }
+    i += 1
+    const count = end - start + 1
+    specs.push({
+      key: `paragraph-${start}`,
+      kind: 'paragraph',
+      startLine: start,
+      endLine: end,
+      label:
+        count > 1
+          ? `${excerpt(lines[start] ?? '')}（共 ${count} 段）`
+          : excerpt(lines[start] ?? ''),
+    })
+  }
+  return specs
+}
+
+function measureFavoriteMarkers(
+  scroller: HTMLElement,
+  text: HTMLElement,
+  specs: readonly MarkerSpec[],
+): FavoriteMarker[] | null {
+  if (!specs.length) return EMPTY_MARKERS
+  const total = scroller.scrollHeight
+  // A hidden reader measures 0; keep what it had.
+  if (!total || !scroller.clientHeight) return null
+
+  const items = text.children
+  const markers: FavoriteMarker[] = []
+  for (const spec of specs) {
+    const startEl = items[spec.startLine] as HTMLElement | undefined
+    const endEl = items[spec.endLine] as HTMLElement | undefined
+    const top = startEl ? (startEl.offsetTop / total) * 100 : 0
+    const bottom =
+      spec.kind === 'chapter'
+        ? top
+        : endEl
+          ? ((endEl.offsetTop + endEl.offsetHeight) / total) * 100
+          : top
+    markers.push({
+      key: spec.key,
+      kind: spec.kind,
+      lineIndex: spec.startLine,
+      top,
+      bottom,
+      label: spec.label,
+    })
+  }
+  return markers
+}
+
+function sameMarkers(a: readonly FavoriteMarker[], b: readonly FavoriteMarker[]) {
+  if (a === b) return true
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    const left = a[i]
+    const right = b[i]
+    if (
+      left.key !== right.key ||
+      left.kind !== right.kind ||
+      left.lineIndex !== right.lineIndex ||
+      left.top !== right.top ||
+      left.bottom !== right.bottom ||
+      left.label !== right.label
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
+interface BookFavoriteRailProps {
+  scrollerRef: RefObject<HTMLDivElement | null>
+  textRef: RefObject<HTMLDivElement | null>
+  lines: readonly string[]
+  favoriteChapters: Chapter[]
+  starredLines: ReadonlySet<number>
+  onJump: (lineIndex: number) => void
+}
+
+/**
+ * Isolated from BookText so measuring rail positions on resize or favorite
+ * toggles never re-renders the whole book's line list.
+ */
+function BookFavoriteRail({
+  scrollerRef,
+  textRef,
+  lines,
+  favoriteChapters,
+  starredLines,
+  onJump,
+}: BookFavoriteRailProps) {
+  const [railRight, setRailRight] = useState(OVERLAY_SCROLLBAR_RAIL_OFFSET_PX)
+  const [markers, setMarkers] = useState<FavoriteMarker[]>(EMPTY_MARKERS)
+  const hasFavorites = favoriteChapters.length > 0 || starredLines.size > 0
+
+  const measure = useEffectEvent(() => {
+    const scroller = scrollerRef.current
+    const text = textRef.current
+    if (!scroller || !text) return
+    const specs = buildMarkerSpecs(lines, favoriteChapters, starredLines)
+    const next = measureFavoriteMarkers(scroller, text, specs)
+    if (next) {
+      setMarkers((prev) => (sameMarkers(prev, next) ? prev : next))
+    }
+  })
+
+  useLayoutEffect(() => {
+    // Sit just left of a classic scrollbar; overlay scrollbars take no width.
+    const scroller = scrollerRef.current
+    if (!scroller) return
+    const scrollbarWidth = scroller.offsetWidth - scroller.clientWidth
+    setRailRight(
+      scrollbarWidth > 0
+        ? scrollbarWidth + 1
+        : OVERLAY_SCROLLBAR_RAIL_OFFSET_PX,
+    )
+  }, [scrollerRef])
+
+  useLayoutEffect(() => {
+    if (!hasFavorites) return
+    const text = textRef.current
+    if (!text) return
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(text)
+    return () => {
+      observer.disconnect()
+    }
+  }, [favoriteChapters, hasFavorites, lines, starredLines, textRef])
+
+  return (
+    <FavoriteRail
+      markers={hasFavorites ? markers : EMPTY_MARKERS}
+      right={railRight}
+      onJump={onJump}
+    />
+  )
+}
+
+interface ParagraphSelectionOverlayProps {
+  contentRef: RefObject<HTMLDivElement | null>
+  lines: readonly string[]
+  starredLines: ReadonlySet<number>
+  onToggleLines: (lineIndices: number[]) => void
+}
+
+/**
+ * Isolated from BookText so selection changes and scroll repositioning never
+ * re-render the whole book's line list.
+ */
+function ParagraphSelectionOverlay({
+  contentRef,
+  lines,
+  starredLines,
+  onToggleLines,
+}: ParagraphSelectionOverlayProps) {
+  const { selection, clear } = useParagraphSelection(
+    contentRef,
+    (lineIndex) =>
+      lineIndex < lines.length && !parseBookImageFilename(lines[lineIndex]),
+  )
+
+  if (!selection) return null
+
+  return (
+    <ParagraphFavoriteButton
+      x={selection.x}
+      y={selection.y}
+      docked={selection.docked}
+      count={selection.lines.length}
+      allStarred={selection.lines.every((line) => starredLines.has(line))}
+      onToggle={() => {
+        onToggleLines(selection.lines)
+        clear()
+      }}
+    />
+  )
+}
+
 export interface BookTextHandle {
   scrollToLine: (lineIndex: number) => void
 }
@@ -85,18 +301,6 @@ export function BookText({
   const contentRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const textRef = useRef<HTMLDivElement>(null)
-  const { selection, clear: clearSelection } = useParagraphSelection(
-    contentRef,
-    (lineIndex) =>
-      lineIndex < lines.length && !parseBookImageFilename(lines[lineIndex]),
-  )
-  const [railRight, setRailRight] = useState(OVERLAY_SCROLLBAR_RAIL_OFFSET_PX)
-  // Each line's top and bottom as a share (0-100) of the scroll height, for
-  // the rail.
-  const [lineSpans, setLineSpans] = useState<{
-    tops: number[]
-    bottoms: number[]
-  } | null>(null)
   // The last jump's line and resulting scrollTop. It holds until the user
   // scrolls: reflows put the line back on top, and scrolls fired by the jump
   // or reflow are not reported as reading progress.
@@ -121,18 +325,6 @@ export function BookText({
     if (lineIndex !== null) onTopLineChange(lineIndex)
   })
 
-  useLayoutEffect(() => {
-    // Sit just left of a classic scrollbar; overlay scrollbars take no width.
-    const scroller = scrollerRef.current
-    if (!scroller) return
-    const scrollbarWidth = scroller.offsetWidth - scroller.clientWidth
-    setRailRight(
-      scrollbarWidth > 0
-        ? scrollbarWidth + 1
-        : OVERLAY_SCROLLBAR_RAIL_OFFSET_PX,
-    )
-  }, [])
-
   useEffect(() => {
     const scroller = scrollerRef.current
     if (!scroller) return
@@ -151,74 +343,21 @@ export function BookText({
     }
   }, [])
 
-  // Re-measured on every reflow, after restoring a held jump.
+  // Keep a held jump anchored across reflows (e.g. illustrations loading).
   useLayoutEffect(() => {
     const scroller = scrollerRef.current
     const text = textRef.current
     if (!scroller || !text) return
-    const measure = () => {
-      const total = scroller.scrollHeight
-      // A hidden reader measures 0; keep what it had.
-      if (!total || !scroller.clientHeight) return
+    const restoreJump = () => {
+      if (!scroller.scrollHeight || !scroller.clientHeight) return
       if (jumpRef.current) scrollToLine(jumpRef.current.line)
-      const tops: number[] = []
-      const bottoms: number[] = []
-      for (const child of text.children) {
-        const line = child as HTMLElement
-        tops.push((line.offsetTop / total) * 100)
-        bottoms.push(((line.offsetTop + line.offsetHeight) / total) * 100)
-      }
-      setLineSpans({ tops, bottoms })
     }
-    measure()
-    const observer = new ResizeObserver(measure)
+    const observer = new ResizeObserver(restoreJump)
     observer.observe(text)
     return () => {
       observer.disconnect()
     }
   }, [lines])
-
-  const topOf = (lineIndex: number) => lineSpans?.tops[lineIndex] ?? 0
-  const bottomOf = (lineIndex: number) => lineSpans?.bottoms[lineIndex] ?? 0
-
-  const markers: FavoriteMarker[] = []
-  if (lineSpans) {
-    for (const chapter of favoriteChapters) {
-      markers.push({
-        key: `chapter-${chapter.lineIndex}`,
-        kind: 'chapter',
-        lineIndex: chapter.lineIndex,
-        top: topOf(chapter.lineIndex),
-        bottom: topOf(chapter.lineIndex),
-        label: `章节：${chapter.title}`,
-      })
-    }
-
-    // One bar per run of consecutive favorited paragraphs, from the first
-    // one's top to the last one's bottom.
-    const sorted = [...starredLines].sort((a, b) => a - b)
-    for (let i = 0; i < sorted.length;) {
-      const start = sorted[i]
-      let end = start
-      while (sorted[i + 1] === end + 1) {
-        end += 1
-        i += 1
-      }
-      i += 1
-      const count = end - start + 1
-      markers.push({
-        key: `paragraph-${start}`,
-        kind: 'paragraph',
-        lineIndex: start,
-        top: topOf(start),
-        bottom: bottomOf(end),
-        label:
-          count > 1
-            ? `${excerpt(lines[start])}（共 ${count} 段）`
-            : excerpt(lines[start]),
-      })
-    }
-  }
 
   return (
     <div
@@ -243,24 +382,20 @@ export function BookText({
           ))}
         </div>
       </div>
-      <FavoriteRail
-        markers={markers}
-        right={railRight}
+      <BookFavoriteRail
+        scrollerRef={scrollerRef}
+        textRef={textRef}
+        lines={lines}
+        favoriteChapters={favoriteChapters}
+        starredLines={starredLines}
         onJump={onJump}
       />
-      {selection && (
-        <ParagraphFavoriteButton
-          x={selection.x}
-          y={selection.y}
-          docked={selection.docked}
-          count={selection.lines.length}
-          allStarred={selection.lines.every((line) => starredLines.has(line))}
-          onToggle={() => {
-            onToggleLines(selection.lines)
-            clearSelection()
-          }}
-        />
-      )}
+      <ParagraphSelectionOverlay
+        contentRef={contentRef}
+        lines={lines}
+        starredLines={starredLines}
+        onToggleLines={onToggleLines}
+      />
     </div>
   )
 }

@@ -114,6 +114,7 @@ export function BookReader({
                 e.stopPropagation()
               }}
               title={isTocCollapsed ? '展开目录' : '收起目录'}
+              aria-label={isTocCollapsed ? '展开目录' : '收起目录'}
               aria-expanded={!isTocCollapsed}
               disabled={!chapters?.length}
             >
@@ -124,6 +125,7 @@ export function BookReader({
                 className="h-6 w-6"
                 onClick={continueReading}
                 title="继续阅读"
+                aria-label="继续阅读"
               >
                 <StepForward className="h-4 w-4" />
               </Button>

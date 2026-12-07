@@ -70,25 +70,29 @@ function SortableLibraryItem({
     <div
       ref={setNodeRef}
       style={style}
-      className={cn('group relative', isDragging && 'z-10 opacity-80')}
+      className={cn(
+        'hover:bg-overlay group flex h-8 w-full items-center transition-colors',
+        isSelected && 'bg-overlay text-love',
+        isDragging && 'z-10 opacity-80',
+      )}
     >
+      <button
+        type="button"
+        {...attributes}
+        {...listeners}
+        aria-label={`拖动排序 ${library.name}`}
+        className="focus-visible:outline-love flex h-8 shrink-0 cursor-grab touch-manipulation items-center pr-1 pl-4 focus-visible:outline-2 focus-visible:-outline-offset-2 active:cursor-grabbing"
+      >
+        <Icon aria-hidden="true" className="h-4 w-4" />
+      </button>
       <Button
-        className={cn(NAV_BUTTON_CLASS, isSelected && 'bg-overlay text-love')}
+        aria-current={isSelected ? 'page' : undefined}
+        className="h-8 min-w-0 flex-1 justify-start rounded-none bg-transparent pr-4 pl-1 text-inherit hover:bg-transparent"
         onClick={() => {
           onSelect(library)
         }}
       >
-        <span
-          {...attributes}
-          {...listeners}
-          className="cursor-grab"
-          onClick={(e) => {
-            e.stopPropagation()
-          }}
-        >
-          <Icon className="h-4 w-4" />
-        </span>
-        <span>{library.name}</span>
+        <span className="truncate">{library.name}</span>
       </Button>
     </div>
   )
@@ -141,6 +145,9 @@ export function Sidebar() {
     >
       <ScrollArea aria-label="库列表" viewportClassName="min-h-0 flex-1">
         <Button
+          aria-current={
+            selectedLibraryId === FAVORITES_LIBRARY_ID ? 'page' : undefined
+          }
           className={cn(
             NAV_BUTTON_CLASS,
             selectedLibraryId === FAVORITES_LIBRARY_ID &&

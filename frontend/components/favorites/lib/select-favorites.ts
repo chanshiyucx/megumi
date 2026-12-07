@@ -9,26 +9,11 @@ import type {
   Chapter,
   Comic,
   ComicImage,
-  FavoriteCategory,
   Image,
   Library,
   LibraryType,
   Video,
 } from '@/types/library'
-
-export interface FavoriteSources {
-  libraries: Record<string, Library>
-  comics: Record<string, Comic>
-  books: Record<string, Book>
-  videos: Record<string, Video>
-  libraryComics: Record<string, string[]>
-  libraryAuthors: Record<string, string[]>
-  authorBooks: Record<string, string[]>
-  libraryVideos: Record<string, string[]>
-  comicImages: Record<string, ComicImage>
-  favoriteImageComicIds: string[]
-  favoriteChapterBookIds: string[]
-}
 
 export interface FavoriteImageGroup {
   comic: Comic
@@ -65,112 +50,166 @@ function orderedLibraryIds(
     .map((library) => library.id)
 }
 
-function orderedComics(src: FavoriteSources) {
-  return orderedLibraryIds(src.libraries, 'comic').flatMap((libraryId) =>
-    (src.libraryComics[libraryId] ?? []).map((id) => src.comics[id]),
+export function selectOrderedComics(
+  libraries: Record<string, Library>,
+  libraryComics: Record<string, string[]>,
+  comics: Record<string, Comic>,
+) {
+  return orderedLibraryIds(libraries, 'comic').flatMap((libraryId) =>
+    (libraryComics[libraryId] ?? []).map((id) => comics[id]),
   )
 }
 
-function orderedBooks(src: FavoriteSources) {
-  return orderedLibraryIds(src.libraries, 'book').flatMap((libraryId) =>
-    (src.libraryAuthors[libraryId] ?? []).flatMap((authorId) =>
-      (src.authorBooks[authorId] ?? []).map((id) => src.books[id]),
+export function selectOrderedBooks(
+  libraries: Record<string, Library>,
+  libraryAuthors: Record<string, string[]>,
+  authorBooks: Record<string, string[]>,
+  books: Record<string, Book>,
+) {
+  return orderedLibraryIds(libraries, 'book').flatMap((libraryId) =>
+    (libraryAuthors[libraryId] ?? []).flatMap((authorId) =>
+      (authorBooks[authorId] ?? []).map((id) => books[id]),
     ),
   )
 }
 
-export function selectFavorites(
-  src: FavoriteSources,
-  category: FavoriteCategory,
-  retained: ReadonlySet<string>,
-  paragraphs: Record<string, ParagraphFavorite>,
-  removed: Record<string, ParagraphFavorite>,
+export function selectFavoriteComics(
+  orderedComics: readonly Comic[],
+  retained?: ReadonlySet<string>,
 ) {
-  const counts: Record<FavoriteCategory, number> = {
-    comic: 0,
-    image: 0,
-    book: 0,
-    chapter: 0,
-    paragraph: 0,
-    video: 0,
-  }
+  const items: Comic[] = []
   const shownKeys: string[] = []
+  let count = 0
 
-  const include = (
-    kind: Exclude<FavoriteCategory, 'paragraph'>,
-    key: string,
-    starred: boolean,
-  ) => {
-    if (starred) {
-      counts[kind] += 1
-      if (kind === category) shownKeys.push(key)
-      return true
+  for (const comic of orderedComics) {
+    if (comic.starred) {
+      count += 1
+      if (retained) shownKeys.push(comic.id)
+      items.push(comic)
+    } else if (retained?.has(comic.id)) {
+      items.push(comic)
     }
-    return kind === category && retained.has(key)
   }
 
-  const comics = orderedComics(src)
-  const books = orderedBooks(src)
-  const imageComicIds = new Set(src.favoriteImageComicIds)
-  const chapterBookIds = new Set(src.favoriteChapterBookIds)
-  if (category === 'image') {
+  return { items, count, shownKeys }
+}
+
+export function selectFavoriteBooks(
+  orderedBooks: readonly Book[],
+  retained?: ReadonlySet<string>,
+) {
+  const items: Book[] = []
+  const shownKeys: string[] = []
+  let count = 0
+
+  for (const book of orderedBooks) {
+    if (book.starred) {
+      count += 1
+      if (retained) shownKeys.push(book.id)
+      items.push(book)
+    } else if (retained?.has(book.id)) {
+      items.push(book)
+    }
+  }
+
+  return { items, count, shownKeys }
+}
+
+export function selectFavoriteVideos(
+  libraries: Record<string, Library>,
+  libraryVideos: Record<string, string[]>,
+  videos: Record<string, Video>,
+  retained?: ReadonlySet<string>,
+) {
+  const items: Video[] = []
+  const shownKeys: string[] = []
+  let count = 0
+
+  for (const libraryId of orderedLibraryIds(libraries, 'video')) {
+    for (const id of libraryVideos[libraryId] ?? []) {
+      const video = videos[id]
+      if (!video) continue
+      if (video.starred) {
+        count += 1
+        if (retained) shownKeys.push(video.id)
+        items.push(video)
+      } else if (retained?.has(video.id)) {
+        items.push(video)
+      }
+    }
+  }
+
+  return { items, count, shownKeys }
+}
+
+export function selectFavoriteImageGroups(
+  orderedComics: readonly Comic[],
+  comics: Record<string, Comic>,
+  comicImages: Record<string, ComicImage>,
+  favoriteImageComicIds: readonly string[],
+  retained?: ReadonlySet<string>,
+) {
+  const imageComicIds = new Set(favoriteImageComicIds)
+  if (retained) {
     for (const key of retained) {
-      const comicId = comicIdForImageKey(key, src.comics)
+      const comicId = comicIdForImageKey(key, comics)
       if (comicId) imageComicIds.add(comicId)
     }
   }
-  if (category === 'chapter') {
+
+  const groups: FavoriteImageGroup[] = []
+  const shownKeys: string[] = []
+  let count = 0
+
+  for (const comic of orderedComics) {
+    if (!imageComicIds.has(comic.id)) continue
+    const images: Image[] = []
+    for (const image of comicImages[comic.id]?.images ?? []) {
+      if (image.starred) {
+        count += 1
+        if (retained) shownKeys.push(image.path)
+        images.push(image)
+      } else if (retained?.has(image.path)) {
+        images.push(image)
+      }
+    }
+    if (images.length) groups.push({ comic, images })
+  }
+
+  return { groups, count, shownKeys }
+}
+
+export function selectFavoriteChapterGroups(
+  orderedBooks: readonly Book[],
+  favoriteChapterBookIds: readonly string[],
+  retained?: ReadonlySet<string>,
+) {
+  const chapterBookIds = new Set(favoriteChapterBookIds)
+  if (retained) {
     for (const key of retained) chapterBookIds.add(bookIdForChapterKey(key))
   }
-  const imageGroups: FavoriteImageGroup[] = []
-  const chapterGroups: FavoriteChapterGroup[] = []
 
-  for (const comic of comics) {
-    if (!imageComicIds.has(comic.id)) continue
-    const images = (src.comicImages[comic.id]?.images ?? []).filter((image) =>
-      include('image', image.path, image.starred),
-    )
-    if (images.length) imageGroups.push({ comic, images })
-  }
-  for (const book of books) {
+  const groups: FavoriteChapterGroup[] = []
+  const shownKeys: string[] = []
+  let count = 0
+
+  for (const book of orderedBooks) {
     if (!chapterBookIds.has(book.id)) continue
-    const chapters = book.chapters.filter((chapter) =>
-      include(
-        'chapter',
-        chapterFavoriteKey(book.id, chapter.lineIndex),
-        chapter.starred,
-      ),
-    )
-    if (chapters.length) chapterGroups.push({ book, chapters })
+    const chapters: Chapter[] = []
+    for (const chapter of book.chapters) {
+      const key = chapterFavoriteKey(book.id, chapter.lineIndex)
+      if (chapter.starred) {
+        count += 1
+        if (retained) shownKeys.push(key)
+        chapters.push(chapter)
+      } else if (retained?.has(key)) {
+        chapters.push(chapter)
+      }
+    }
+    if (chapters.length) groups.push({ book, chapters })
   }
 
-  const paragraphGroups = favoriteParagraphGroups(books, paragraphs, removed)
-  for (const { blocks } of paragraphGroups) {
-    counts.paragraph += blocks.filter((block) => block.starred).length
-  }
-
-  const favoriteComics = comics.filter((comic) =>
-    include('comic', comic.id, comic.starred),
-  )
-  const favoriteBooks = books.filter((book) =>
-    include('book', book.id, book.starred),
-  )
-  const favoriteVideos = orderedLibraryIds(src.libraries, 'video')
-    .flatMap((libraryId) =>
-      (src.libraryVideos[libraryId] ?? []).map((id) => src.videos[id]),
-    )
-    .filter((video) => include('video', video.id, video.starred))
-
-  return {
-    comics: favoriteComics,
-    books: favoriteBooks,
-    videos: favoriteVideos,
-    imageGroups,
-    chapterGroups,
-    paragraphGroups,
-    counts,
-    shownKeys,
-  }
+  return { groups, count, shownKeys }
 }
 
 function byPosition(a: ParagraphFavorite, b: ParagraphFavorite) {
@@ -204,11 +243,11 @@ function toBlocks(paragraphs: ParagraphFavorite[], starred: boolean) {
  * Paragraph favorites grouped by book in library order (missing books last),
  * merged into blocks. `removed` entries are listed unstarred for restoring.
  */
-function favoriteParagraphGroups(
-  orderedBooks: Book[],
+export function selectFavoriteParagraphGroups(
+  orderedBooks: readonly Book[],
   paragraphs: Record<string, ParagraphFavorite>,
   removed: Record<string, ParagraphFavorite>,
-): FavoriteParagraphGroup[] {
+) {
   const byBook = new Map<
     string,
     { starred: ParagraphFavorite[]; removed: ParagraphFavorite[] }
@@ -235,20 +274,26 @@ function favoriteParagraphGroups(
     if (!books.has(book.title)) books.set(book.title, { book, order })
   })
 
-  return [...byBook]
-    .map(([bookTitle, entry]) => ({
-      bookTitle,
-      book: books.get(bookTitle)?.book,
-      // Kept apart so restoring brings back exactly what was removed.
-      blocks: [
-        ...toBlocks(entry.starred, true),
-        ...toBlocks(entry.removed, false),
-      ].sort((a, b) => byPosition(a.paragraphs[0], b.paragraphs[0])),
-    }))
+  let count = 0
+  const groups = [...byBook]
+    .map(([bookTitle, entry]) => {
+      const starredBlocks = toBlocks(entry.starred, true)
+      count += starredBlocks.length
+      return {
+        bookTitle,
+        book: books.get(bookTitle)?.book,
+        // Kept apart so restoring brings back exactly what was removed.
+        blocks: [...starredBlocks, ...toBlocks(entry.removed, false)].sort(
+          (a, b) => byPosition(a.paragraphs[0], b.paragraphs[0]),
+        ),
+      }
+    })
     .sort(
       (a, b) =>
         (books.get(a.bookTitle)?.order ?? Infinity) -
           (books.get(b.bookTitle)?.order ?? Infinity) ||
         a.bookTitle.localeCompare(b.bookTitle),
     )
+
+  return { groups, count }
 }

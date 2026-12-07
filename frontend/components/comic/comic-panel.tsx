@@ -106,6 +106,7 @@ export function ComicPanel({
               className="h-6 w-6"
               onClick={toggleViewMode}
               title={viewMode === 'grid' ? '原图预览' : '网格模式'}
+              aria-label={viewMode === 'grid' ? '切换为原图预览' : '切换为网格模式'}
             >
               {viewMode === 'grid' ? (
                 <Rows2 className="h-4 w-4" />
@@ -117,6 +118,7 @@ export function ComicPanel({
               className="h-6 w-6"
               onClick={continueReading}
               title="继续阅读"
+              aria-label="继续阅读"
             >
               <StepForward className="h-4 w-4" />
             </Button>

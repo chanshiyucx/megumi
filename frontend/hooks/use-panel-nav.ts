@@ -34,7 +34,6 @@ export function usePanelNav() {
     readerVisible,
     middleClass,
     readerClass,
-    openMiddle: openMiddleOnPhone,
     openReader: openReaderOnPhone,
   }
 }

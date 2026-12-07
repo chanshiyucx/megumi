@@ -4,10 +4,6 @@ import type { ComicProgress } from '@/types/library'
 import { useTagReveal } from './hooks/use-tag-reveal'
 import { TagOverlay } from './tag-overlay'
 
-// Three columns on iPad, four on desktop; phones fit as many 128px as possible.
-export const COVER_GRID_CLASS =
-  'grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] md:grid-cols-3 min-[87.5rem]:grid-cols-4'
-
 interface GridItemProps {
   className?: string
   title: string

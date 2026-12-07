@@ -125,7 +125,7 @@ export function ComicReader({ comicId }: ComicReaderProps) {
     toggleComicDeleted,
     toggleComicStarred,
     updateComicImageTags,
-    remoteProgress,
+    remoteLabel,
     jumpToRemote,
     keepLocalPosition,
   } = useComicReadingSession({
@@ -220,9 +220,9 @@ export function ComicReader({ comicId }: ComicReaderProps) {
         />
       </div>
 
-      {remoteProgress && (
+      {remoteLabel && (
         <RemoteProgressPrompt
-          label={`第 ${remoteProgress.current + 1} / ${remoteProgress.total} 页`}
+          label={remoteLabel}
           onJump={jumpToRemote}
           onDismiss={keepLocalPosition}
         />

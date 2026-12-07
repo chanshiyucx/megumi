@@ -1,9 +1,5 @@
-import {
-  apiReadOptional,
-  apiWrite,
-  createWriteQueue,
-  isPlainObject,
-} from '@/lib/api'
+import { apiReadOptional, apiWrite, createWriteQueue } from '@/lib/api'
+import { isPlainObject } from '@/lib/guards'
 import type { FileTags } from '@/types/library'
 
 export type TagTargetType = 'comic' | 'book' | 'video' | 'image' | 'chapter'

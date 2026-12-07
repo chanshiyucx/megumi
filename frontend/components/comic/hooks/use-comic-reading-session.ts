@@ -25,7 +25,7 @@ const EMPTY_ARRAY: Image[] = []
 
 type StripRef = RefObject<ComicStripHandle | null>
 
-export type ComicTagTargetPolicy = 'reader' | 'library-grid' | 'library-scroll'
+type ComicTagTargetPolicy = 'reader' | 'library-grid' | 'library-scroll'
 
 type ComicReadingSurface =
   | { kind: 'reader' }
@@ -287,7 +287,10 @@ export function useComicReadingSession({
     setHoveredIndex,
     closePreview,
     continueReading,
-    remoteProgress,
+    // Where another device is, e.g. "第 12 / 40 页".
+    remoteLabel: remoteProgress
+      ? `第 ${remoteProgress.current + 1} / ${remoteProgress.total} 页`
+      : undefined,
     jumpToRemote,
     keepLocalPosition,
     toggleComicDeleted,

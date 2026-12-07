@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
-import { getOwn } from '@/lib/api'
+import { getOwn } from '@/lib/guards'
 import {
   fetchRemoteParagraphs,
   queueRemoteParagraphMutations,
@@ -96,17 +96,22 @@ export const useParagraphsStore = create<ParagraphsState>()(
         return refreshLoad
       },
 
-      addParagraphs: (entries) =>
-        commit(
-          entries.map((paragraph) => ({ operation: 'add', paragraph })),
+      addParagraphs: (entries) => {
+        // Like the Worker, adding an id that exists keeps the existing entry,
+        // so a failed write only rolls back what it actually added.
+        const current = get().paragraphs
+        const added = entries.filter((entry) => !getOwn(current, entry.id))
+        return commit(
+          added.map((paragraph) => ({ operation: 'add', paragraph })),
           (state) => {
-            for (const entry of entries) state.paragraphs[entry.id] = entry
+            for (const entry of added) state.paragraphs[entry.id] = entry
           },
           (state) => {
-            for (const entry of entries) delete state.paragraphs[entry.id]
+            for (const entry of added) delete state.paragraphs[entry.id]
           },
           'Failed to add paragraphs:',
-        ),
+        )
+      },
 
       removeParagraphs: (ids) => {
         const current = get().paragraphs

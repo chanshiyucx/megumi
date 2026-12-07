@@ -1,12 +1,12 @@
 import { create } from 'zustand'
 import { immer } from 'zustand/middleware/immer'
-import { getOwn } from '@/lib/api'
 import {
   bookIdForChapterKey,
   collectFavoriteChapterBookIds,
   collectFavoriteImageComicIds,
   comicIdForImageKey,
 } from '@/lib/favorites'
+import { getOwn } from '@/lib/guards'
 import { compareTitles } from '@/lib/library-queries'
 import {
   fetchRemoteBookChapters,
@@ -22,6 +22,7 @@ import {
   type RemoteTags,
   type TagTarget,
 } from '@/lib/remote-tags'
+import { readStorage, writeStorage } from '@/lib/storage'
 import {
   applyFileTags,
   commitTagUpdate,
@@ -52,10 +53,6 @@ import {
 } from '@/types/library'
 
 const LIBRARY_ORDER_STORAGE_KEY = 'megumi-library-order'
-const comicImageLoads = new Map<string, Promise<Image[]>>()
-const bookChapterLoads = new Map<string, Promise<Chapter[]>>()
-const comicImageSeq = new Map<string, number>()
-const bookChapterSeq = new Map<string, number>()
 let hydrateLoad: Promise<boolean> | null = null
 let latestTags: RemoteTags | null = null
 
@@ -115,29 +112,88 @@ interface LibraryState {
 }
 
 function readStoredLibraryOrder() {
-  if (typeof window === 'undefined') return []
+  const stored = readStorage(LIBRARY_ORDER_STORAGE_KEY)
+  return Array.isArray(stored)
+    ? stored.filter((id): id is string => typeof id === 'string')
+    : []
+}
 
-  try {
-    const raw = localStorage.getItem(LIBRARY_ORDER_STORAGE_KEY)
-    const parsed: unknown = raw ? JSON.parse(raw) : []
-    return Array.isArray(parsed)
-      ? parsed.filter((id): id is string => typeof id === 'string')
-      : []
-  } catch (error) {
-    console.error('Failed to read library order:', error)
-    return []
+/** Chapters with their stars re-read from `tags`. */
+function withChapterTags(
+  chapters: readonly Chapter[],
+  bookTitle: string,
+  tags: RemoteTags,
+): Chapter[] {
+  return chapters.map((chapter) => ({
+    ...chapter,
+    starred: Boolean(
+      readRemoteTags(tags, {
+        targetType: 'chapter',
+        targetId: chapterTagId(bookTitle, chapter.title),
+      }).starred,
+    ),
+  }))
+}
+
+/** Pages with their stars re-read from `tags`. */
+function withImageTags(images: readonly Image[], tags: RemoteTags): Image[] {
+  return images.map((image) => ({
+    ...image,
+    starred: Boolean(
+      readRemoteTags(tags, { targetType: 'image', targetId: image.path })
+        .starred,
+    ),
+  }))
+}
+
+interface DetailLoad<T> {
+  start: () => void
+  fetch: () => Promise<T>
+  commit: (value: T) => void
+  fail: (error: unknown) => void
+}
+
+/**
+ * One in-flight detail request per id. A forced load supersedes the one in
+ * flight: only the newest request commits or fails, the older ones still
+ * resolve their callers.
+ */
+export function createDetailLoader<T>(fallback: () => T) {
+  const loads = new Map<string, Promise<T>>()
+  const seqs = new Map<string, number>()
+
+  return (
+    id: string,
+    force: boolean,
+    { start, fetch, commit, fail }: DetailLoad<T>,
+  ) => {
+    const existing = force ? undefined : loads.get(id)
+    if (existing) return existing
+
+    const seq = (seqs.get(id) ?? 0) + 1
+    seqs.set(id, seq)
+    const isLatest = () => seqs.get(id) === seq
+    start()
+
+    const load = (async () => {
+      try {
+        const value = await fetch()
+        if (isLatest()) commit(value)
+        return value
+      } catch (error) {
+        if (isLatest()) fail(error)
+        return fallback()
+      } finally {
+        if (isLatest()) loads.delete(id)
+      }
+    })()
+    loads.set(id, load)
+    return load
   }
 }
 
-function writeStoredLibraryOrder(orderedIds: string[]) {
-  if (typeof window === 'undefined') return
-
-  try {
-    localStorage.setItem(LIBRARY_ORDER_STORAGE_KEY, JSON.stringify(orderedIds))
-  } catch (error) {
-    console.error('Failed to save library order:', error)
-  }
-}
+const loadBookChapters = createDetailLoader<Chapter[]>(() => [])
+const loadComicImages = createDetailLoader<Image[]>(() => [])
 
 export function normalizeLibraryOrder(
   libraries: Record<string, Library>,
@@ -217,15 +273,11 @@ function buildMaps(
   for (const book of catalog.books) {
     const previousBook = getOwn(previous.books, book.id)
     if (!previousBook?.chapters.length) continue
-    book.chapters = previousBook.chapters.map((chapter) => ({
-      ...chapter,
-      starred: Boolean(
-        readRemoteTags(catalog.tags, {
-          targetType: 'chapter',
-          targetId: chapterTagId(book.title, chapter.title),
-        }).starred,
-      ),
-    }))
+    book.chapters = withChapterTags(
+      previousBook.chapters,
+      book.title,
+      catalog.tags,
+    )
   }
   const bookIndex = indexItems(
     catalog.books,
@@ -246,15 +298,7 @@ function buildMaps(
     if (previousImages) {
       const preservedImages: ComicImage = {
         ...previousImages,
-        images: previousImages.images.map((image) => ({
-          ...image,
-          starred: Boolean(
-            readRemoteTags(catalog.tags, {
-              targetType: 'image',
-              targetId: image.path,
-            }).starred,
-          ),
-        })),
+        images: withImageTags(previousImages.images, catalog.tags),
       }
       if (invalidateDetails) {
         preservedImages.status = 'idle'
@@ -551,7 +595,7 @@ export const useLibraryStore = create<LibraryState>()(
         set((state) => {
           applyLibraryOrder(state.libraries, nextOrder)
         })
-        writeStoredLibraryOrder(nextOrder)
+        writeStorage(LIBRARY_ORDER_STORAGE_KEY, nextOrder)
       },
 
       getBookChapters: async (
@@ -563,56 +607,31 @@ export const useLibraryStore = create<LibraryState>()(
         if (!book || !source) return []
         const status = getOwn(get().bookChapterStatus, bookId) ?? 'idle'
         if (!force && status === 'ready') return book.chapters
-        const existingLoad = !force ? bookChapterLoads.get(bookId) : undefined
-        if (existingLoad) return existingLoad
 
-        const seq = (bookChapterSeq.get(bookId) ?? 0) + 1
-        bookChapterSeq.set(bookId, seq)
-        set((state) => {
-          state.bookChapterStatus[bookId] = 'loading'
-        })
-
-        const load = (async () => {
-          try {
-            const chapters = await fetchRemoteBookChapters(source, {
-              tags: latestTags ?? undefined,
-            })
-            // Ignore stale results if a newer forced load superseded this one.
-            if (bookChapterSeq.get(bookId) !== seq) return chapters
+        return loadBookChapters(bookId, force, {
+          start: () =>
+            set((state) => {
+              state.bookChapterStatus[bookId] = 'loading'
+            }),
+          fetch: () =>
+            fetchRemoteBookChapters(source, { tags: latestTags ?? undefined }),
+          commit: (chapters) =>
             set((state) => {
               const target = getOwn(state.books, bookId)
               if (!target) return
+              // Tags may have changed while the chapters were in flight.
               target.chapters = latestTags
-                ? chapters.map((chapter) => ({
-                    ...chapter,
-                    starred: Boolean(
-                      readRemoteTags(latestTags!, {
-                        targetType: 'chapter',
-                        targetId: chapterTagId(target.title, chapter.title),
-                      }).starred,
-                    ),
-                  }))
+                ? withChapterTags(chapters, target.title, latestTags)
                 : chapters
               state.bookChapterStatus[bookId] = 'ready'
-            })
-            return chapters
-          } catch (error) {
+            }),
+          fail: (error) => {
             console.error(`Failed to fetch book chapters for ${bookId}:`, error)
-            if (bookChapterSeq.get(bookId) === seq) {
-              set((state) => {
-                state.bookChapterStatus[bookId] = 'failed'
-              })
-            }
-            return []
-          } finally {
-            if (bookChapterSeq.get(bookId) === seq) {
-              bookChapterLoads.delete(bookId)
-            }
-          }
-        })()
-
-        bookChapterLoads.set(bookId, load)
-        return load
+            set((state) => {
+              state.bookChapterStatus[bookId] = 'failed'
+            })
+          },
+        })
       },
 
       updateBookTags: (bookId, tags) => updateItemTags('books', bookId, tags),
@@ -688,66 +707,41 @@ export const useLibraryStore = create<LibraryState>()(
         if (!force && (item.status === 'ready' || item.status === 'empty')) {
           return item.images
         }
-        const existingLoad = !force ? comicImageLoads.get(comicId) : undefined
-        if (existingLoad) return existingLoad
 
-        const seq = (comicImageSeq.get(comicId) ?? 0) + 1
-        comicImageSeq.set(comicId, seq)
-        set((state) => {
-          const current = getOwn(state.comicImages, comicId)
-          if (!current) return
-          current.status = 'loading'
-          delete current.error
-        })
+        const updateEntry = (mutate: (entry: ComicImage) => void) =>
+          set((state) => {
+            const entry = getOwn(state.comicImages, comicId)
+            if (entry) mutate(entry)
+          })
 
-        const load = (async () => {
-          try {
-            const images = await fetchRemoteComicImages(source, {
-              tags: latestTags ?? undefined,
-            })
-            if (comicImageSeq.get(comicId) !== seq) return images
-            set((state) => {
-              const current = getOwn(state.comicImages, comicId)
-              if (!current) return
-              current.status = images.length ? 'ready' : 'empty'
-              current.images = latestTags
-                ? images.map((image) => ({
-                    ...image,
-                    starred: Boolean(
-                      readRemoteTags(latestTags!, {
-                        targetType: 'image',
-                        targetId: image.path,
-                      }).starred,
-                    ),
-                  }))
+        return loadComicImages(comicId, force, {
+          start: () =>
+            updateEntry((entry) => {
+              entry.status = 'loading'
+              delete entry.error
+            }),
+          fetch: () =>
+            fetchRemoteComicImages(source, { tags: latestTags ?? undefined }),
+          commit: (images) =>
+            updateEntry((entry) => {
+              entry.status = images.length ? 'ready' : 'empty'
+              // Tags may have changed while the pages were in flight.
+              entry.images = latestTags
+                ? withImageTags(images, latestTags)
                 : images
-            })
-            return images
-          } catch (error) {
-            const message =
-              error instanceof Error ? error.message : String(error)
+            }),
+          fail: (error) => {
             console.error(
               `Failed to fetch comic manifest for ${comicId}:`,
               error,
             )
-            if (comicImageSeq.get(comicId) === seq) {
-              set((state) => {
-                const current = getOwn(state.comicImages, comicId)
-                if (!current) return
-                current.status = 'failed'
-                current.error = message
-              })
-            }
-            return []
-          } finally {
-            if (comicImageSeq.get(comicId) === seq) {
-              comicImageLoads.delete(comicId)
-            }
-          }
-        })()
-
-        comicImageLoads.set(comicId, load)
-        return load
+            updateEntry((entry) => {
+              entry.status = 'failed'
+              entry.error =
+                error instanceof Error ? error.message : String(error)
+            })
+          },
+        })
       },
     }
   }),

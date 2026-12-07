@@ -1,4 +1,4 @@
-import { getOwn } from '@/lib/api'
+import { getOwn } from '@/lib/guards'
 import type { RemoteTags } from '@/lib/remote-tags'
 import type { Book, Comic } from '@/types/library'
 

@@ -57,16 +57,3 @@ export function createWriteQueue() {
     },
   }
 }
-
-export function isPlainObject(
-  value: unknown,
-): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
-
-export function getOwn<T>(
-  record: Record<string, T>,
-  key: string,
-): T | undefined {
-  return Object.hasOwn(record, key) ? record[key] : undefined
-}

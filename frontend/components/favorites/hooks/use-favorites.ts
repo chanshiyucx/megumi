@@ -33,7 +33,7 @@ export interface FavoritesLoadState {
   onRetry: () => void
 }
 
-export function summarizeLoadState(
+function summarizeLoadState(
   ids: readonly string[],
   getStatus: (id: string) => ComicImageStatus | undefined,
 ) {

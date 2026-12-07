@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react'
-import { VirtuosoGrid } from 'react-virtuoso'
-import { COVER_GRID_CLASS } from '@/components/media-card/grid-item'
+import { CoverGrid } from '@/components/media-card/cover-grid'
 import { usePanelNav } from '@/hooks/use-panel-nav'
 import { selectOrderedByTag } from '@/lib/library-queries'
-import { cn, LIST_COLUMN_CLASS } from '@/lib/style'
+import { cn, LIST_PANEL_CLASS } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
 import { useUIStore } from '@/store/ui'
 import type { Library } from '@/types/library'
@@ -39,31 +38,22 @@ export function VideoLibrary({ selectedLibrary }: VideoLibraryProps) {
 
   return (
     <div className="flex h-full w-full">
-      <div
-        className={cn(
-          'min-h-0 flex-col border-r',
-          LIST_COLUMN_CLASS,
-          middleClass,
-        )}
-      >
+      <div className={cn(LIST_PANEL_CLASS, middleClass)}>
         <div className="bg-base text-subtle flex h-8 items-center justify-end border-b px-3 text-xs">
           <span>VIDEOS ({videos.length})</span>
         </div>
-        <VirtuosoGrid
-          aria-label="视频列表"
-          className="flex-1"
-          data={videos}
-          computeItemKey={(_index, item) => item.id}
-          itemContent={(_index, item) => (
+        <CoverGrid
+          label="视频列表"
+          items={videos}
+          itemKey={(video) => video.id}
+          renderItem={(video) => (
             <VideoCard
-              video={item}
-              isSelected={videoId === item.id}
+              video={video}
+              isSelected={videoId === video.id}
               onClick={selectVideo}
               onTags={updateVideoTags}
             />
           )}
-          listClassName={COVER_GRID_CLASS}
-          increaseViewportBy={600}
         />
       </div>
 

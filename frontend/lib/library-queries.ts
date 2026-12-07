@@ -1,3 +1,4 @@
+import { pickById } from '@/lib/guards'
 import type { Comic, ComicLibrarySortMode } from '@/types/library'
 
 const titleCollator = new Intl.Collator(undefined, {
@@ -10,10 +11,6 @@ export const compareTitles = titleCollator.compare
 interface TaggedItem {
   starred: boolean
   deleted: boolean
-}
-
-function exists<T>(value: T | undefined): value is T {
-  return value !== undefined
 }
 
 function compareTagPriority(a: TaggedItem, b: TaggedItem) {
@@ -39,18 +36,14 @@ export function selectOrderedComicsForLibrary(
   comicsById: Record<string, Comic>,
   sortMode: ComicLibrarySortMode,
 ) {
-  return (comicIds ?? [])
-    .map((id) => comicsById[id])
-    .filter(exists)
-    .toSorted((a, b) => compareComicOrder(a, b, sortMode))
+  return pickById(comicIds, comicsById).sort((a, b) =>
+    compareComicOrder(a, b, sortMode),
+  )
 }
 
 export function selectOrderedByTag<T extends TaggedItem>(
   ids: readonly string[] | undefined,
   byId: Record<string, T>,
 ) {
-  return (ids ?? [])
-    .map((id) => byId[id])
-    .filter(exists)
-    .toSorted(compareTagPriority)
+  return pickById(ids, byId).sort(compareTagPriority)
 }

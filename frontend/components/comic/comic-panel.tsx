@@ -1,12 +1,12 @@
 import { Grid2x2, Rows2, StepForward } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { VirtuosoGrid } from 'react-virtuoso'
+import { CoverGrid } from '@/components/media-card/cover-grid'
 import { Button } from '@/components/ui/button'
 import { ReaderHeader, TagToggleButtons } from '@/components/ui/reader-header'
 import { RemoteProgressPrompt } from '@/components/ui/remote-progress-prompt'
 import { cn } from '@/lib/style'
 import { useUIStore } from '@/store/ui'
-import type { Image, JumpRequest } from '@/types/library'
+import type { JumpRequest } from '@/types/library'
 import { GridImage } from './comic-image'
 import { ComicImageListStatus } from './comic-image-list-status'
 import { ComicStrip, type ComicStripHandle } from './comic-strip'
@@ -56,7 +56,7 @@ export function ComicPanel({
     toggleComicDeleted,
     toggleComicStarred,
     updateComicImageTags,
-    remoteProgress,
+    remoteLabel,
     jumpToRemote,
     keepLocalPosition,
   } = useComicReadingSession({
@@ -85,17 +85,6 @@ export function ComicPanel({
   const gridStartForComic = gridStart?.id === comicId ? gridStart : null
   const hasImages = images.length > 0
 
-  const renderGridImage = (_index: number, img: Image) => (
-    <GridImage
-      comicId={comicId}
-      image={img}
-      isSelected={currentIndex === img.index}
-      revealTags
-      onClick={setPreviewIndex}
-      onTags={updateComicImageTags}
-    />
-  )
-
   return (
     <div className={cn('relative min-h-0 flex-1 flex-col', className)}>
       <ReaderHeader
@@ -106,7 +95,9 @@ export function ComicPanel({
               className="h-6 w-6"
               onClick={toggleViewMode}
               title={viewMode === 'grid' ? '原图预览' : '网格模式'}
-              aria-label={viewMode === 'grid' ? '切换为原图预览' : '切换为网格模式'}
+              aria-label={
+                viewMode === 'grid' ? '切换为原图预览' : '切换为网格模式'
+              }
             >
               {viewMode === 'grid' ? (
                 <Rows2 className="h-4 w-4" />
@@ -138,18 +129,24 @@ export function ComicPanel({
         <ComicImageListStatus status={comicImageStatus} onRetry={retryImages} />
       )}
       {comic && hasImages && viewMode === 'grid' && (
-        <div aria-label="图片列表" className="contents">
-          <VirtuosoGrid
-            key={`${comicId}:${gridStartForComic?.seq ?? 0}`}
-            className="flex-1"
-            data={images}
-            computeItemKey={(_index, item) => item.path}
-            initialTopMostItemIndex={currentIndex}
-            itemContent={renderGridImage}
-            listClassName="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))]"
-            increaseViewportBy={600}
-          />
-        </div>
+        <CoverGrid
+          key={`${comicId}:${gridStartForComic?.seq ?? 0}`}
+          label="图片列表"
+          items={images}
+          itemKey={(image) => image.path}
+          initialIndex={currentIndex}
+          listClassName="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))]"
+          renderItem={(image) => (
+            <GridImage
+              comicId={comicId}
+              image={image}
+              isSelected={currentIndex === image.index}
+              revealTags
+              onClick={setPreviewIndex}
+              onTags={updateComicImageTags}
+            />
+          )}
+        />
       )}
       {comic && hasImages && viewMode === 'scroll' && (
         <ComicStrip
@@ -168,9 +165,9 @@ export function ComicPanel({
         />
       )}
 
-      {remoteProgress && viewMode === 'scroll' && (
+      {remoteLabel && viewMode === 'scroll' && (
         <RemoteProgressPrompt
-          label={`第 ${remoteProgress.current + 1} / ${remoteProgress.total} 页`}
+          label={remoteLabel}
           onJump={jumpToRemote}
           onDismiss={keepLocalPosition}
         />

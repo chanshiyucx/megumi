@@ -1,4 +1,5 @@
-import { apiReadOptional, apiRequest, apiWrite, isPlainObject } from '@/lib/api'
+import { apiReadOptional, apiRequest, apiWrite } from '@/lib/api'
+import { isNonNegativeInt, isPositiveFinite, isPlainObject } from '@/lib/guards'
 import type { BookProgress, ComicProgress } from '@/types/library'
 
 export interface ProgressSnapshot {
@@ -19,14 +20,6 @@ const MAX_CHAPTER_TITLE_LENGTH = 1024
 
 export function emptyProgressSnapshot(): ProgressSnapshot {
   return { comics: {}, books: {} }
-}
-
-function isNonNegativeInt(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0
-}
-
-function isPositiveFinite(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0
 }
 
 function normalizeEntry(

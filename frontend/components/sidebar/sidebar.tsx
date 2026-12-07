@@ -1,21 +1,8 @@
-import {
-  closestCenter,
-  DndContext,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from '@dnd-kit/core'
-import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
-import {
-  arrayMove,
-  SortableContext,
-  useSortable,
-  verticalListSortingStrategy,
-} from '@dnd-kit/sortable'
+import { arrayMove } from '@dnd-kit/sortable'
 import { BookImage, Clapperboard, LibraryBig, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { SortableList, useSortableItem } from '@/components/ui/sortable-list'
 import { openMiddleOnPhone } from '@/hooks/use-panel-nav'
 import { cn } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
@@ -33,7 +20,6 @@ const LibraryIcon = {
   [LibraryType.video]: Clapperboard,
 }
 
-const POINTER_SENSOR_OPTIONS = { activationConstraint: { distance: 8 } }
 const NAV_BUTTON_CLASS =
   'h-8 w-full justify-start gap-2 rounded-none px-4 transition-colors duration-300'
 
@@ -48,21 +34,8 @@ function SortableLibraryItem({
   isSelected,
   onSelect,
 }: SortableLibraryItemProps) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: library.id })
-
-  const style = {
-    transform: transform
-      ? `translate3d(${transform.x}px, ${transform.y}px, 0)`
-      : undefined,
-    transition,
-  }
+  const { attributes, listeners, setNodeRef, style, isDragging } =
+    useSortableItem(library.id)
 
   const Icon = LibraryIcon[library.type]
 
@@ -114,12 +87,9 @@ export function Sidebar() {
   )
   const libraryIds = librariesList.map((lib) => lib.id)
 
-  const sensors = useSensors(useSensor(PointerSensor, POINTER_SENSOR_OPTIONS))
-
-  const handleDragEnd = ({ active, over }: DragEndEvent) => {
-    if (!over || active.id === over.id) return
-    const from = libraryIds.indexOf(String(active.id))
-    const to = libraryIds.indexOf(String(over.id))
+  const handleMove = (id: string, overId: string) => {
+    const from = libraryIds.indexOf(id)
+    const to = libraryIds.indexOf(overId)
     if (from !== -1 && to !== -1)
       reorderLibrary(arrayMove(libraryIds, from, to))
   }
@@ -161,26 +131,16 @@ export function Sidebar() {
           <Star className="h-4 w-4" />
           <span>收藏</span>
         </Button>
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={[restrictToVerticalAxis]}
-          onDragEnd={handleDragEnd}
-        >
-          <SortableContext
-            items={libraryIds}
-            strategy={verticalListSortingStrategy}
-          >
-            {librariesList.map((lib) => (
-              <SortableLibraryItem
-                key={lib.id}
-                library={lib}
-                isSelected={selectedLibraryId === lib.id}
-                onSelect={handleSelect}
-              />
-            ))}
-          </SortableContext>
-        </DndContext>
+        <SortableList axis="vertical" ids={libraryIds} onMove={handleMove}>
+          {librariesList.map((lib) => (
+            <SortableLibraryItem
+              key={lib.id}
+              library={lib}
+              isSelected={selectedLibraryId === lib.id}
+              onSelect={handleSelect}
+            />
+          ))}
+        </SortableList>
       </ScrollArea>
 
       <div className="flex w-full shrink-0 items-center gap-2 p-4">

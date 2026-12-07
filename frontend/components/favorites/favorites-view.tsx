@@ -9,7 +9,7 @@ import {
   chapterFavoriteKey,
   comicIdForImageKey,
 } from '@/lib/favorites'
-import { cn, LIST_COLUMN_CLASS } from '@/lib/style'
+import { cn, LIST_PANEL_CLASS } from '@/lib/style'
 import { useUIStore } from '@/store/ui'
 import type {
   FavoriteCategory,
@@ -201,13 +201,7 @@ export function FavoritesView() {
 
   return (
     <div className="flex h-full w-full">
-      <div
-        className={cn(
-          'min-h-0 flex-col border-r',
-          LIST_COLUMN_CLASS,
-          middleClass,
-        )}
-      >
+      <div className={cn(LIST_PANEL_CLASS, middleClass)}>
         <FavoriteCategoryButtons
           category={category}
           counts={favorites.counts}

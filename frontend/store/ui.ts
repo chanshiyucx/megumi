@@ -4,7 +4,7 @@ import {
   persist,
   subscribeWithSelector,
 } from 'zustand/middleware'
-import { isPlainObject } from '@/lib/api'
+import { isPlainObject, pickStrings } from '@/lib/guards'
 import type {
   ComicLibrarySortMode,
   FavoriteCategory,
@@ -65,9 +65,16 @@ const THEME_COLORS: Record<ThemeMode, string> = {
   dark: '#232136',
 }
 
-function optionalString(value: unknown): string | undefined {
-  return typeof value === 'string' ? value : undefined
-}
+const FAVORITES_NAV_KEYS = [
+  'comicId',
+  'imageKey',
+  'bookId',
+  'chapterKey',
+  'paragraphId',
+  'videoId',
+] as const
+
+const LIBRARY_NAV_KEYS = ['comicId', 'authorId', 'bookId', 'videoId'] as const
 
 export const sanitizeThemeMode = (theme: unknown): ThemeMode =>
   theme === 'dark' ? 'dark' : 'light'
@@ -85,46 +92,51 @@ export const sanitizeComicLibrarySortMode = (
 
 export const sanitizeFavoritesNav = (value: unknown): FavoritesNavStatus => {
   const status = isPlainObject(value) ? value : {}
-  const result: FavoritesNavStatus = {
-    category: FAVORITE_CATEGORIES.includes(status.category as FavoriteCategory)
-      ? (status.category as FavoriteCategory)
-      : 'comic',
+  const category = FAVORITE_CATEGORIES.find((item) => item === status.category)
+  return {
+    category: category ?? 'comic',
+    ...pickStrings(status, FAVORITES_NAV_KEYS),
   }
-  const comicId = optionalString(status.comicId)
-  const imageKey = optionalString(status.imageKey)
-  const bookId = optionalString(status.bookId)
-  const chapterKey = optionalString(status.chapterKey)
-  const paragraphId = optionalString(status.paragraphId)
-  const videoId = optionalString(status.videoId)
-  if (comicId !== undefined) result.comicId = comicId
-  if (imageKey !== undefined) result.imageKey = imageKey
-  if (bookId !== undefined) result.bookId = bookId
-  if (chapterKey !== undefined) result.chapterKey = chapterKey
-  if (paragraphId !== undefined) result.paragraphId = paragraphId
-  if (videoId !== undefined) result.videoId = videoId
-  return result
 }
 
+// Built with `fromEntries`, which defines own keys: assigning a library id of
+// "__proto__" would replace the prototype instead and drop the entry.
 function sanitizeNavStatus(
-  value: unknown,
-  fallback: Record<string, LibraryNavStatus>,
+  value: Record<string, unknown>,
 ): Record<string, LibraryNavStatus> {
-  if (!isPlainObject(value)) return fallback
-  const result: Record<string, LibraryNavStatus> = {}
-  for (const [libraryId, raw] of Object.entries(value)) {
-    if (!isPlainObject(raw)) continue
-    const entry: LibraryNavStatus = {}
-    const comicId = optionalString(raw.comicId)
-    const authorId = optionalString(raw.authorId)
-    const bookId = optionalString(raw.bookId)
-    const videoId = optionalString(raw.videoId)
-    if (comicId !== undefined) entry.comicId = comicId
-    if (authorId !== undefined) entry.authorId = authorId
-    if (bookId !== undefined) entry.bookId = bookId
-    if (videoId !== undefined) entry.videoId = videoId
-    result[libraryId] = entry
-  }
-  return result
+  return Object.fromEntries(
+    Object.entries(value).flatMap(([libraryId, raw]) =>
+      isPlainObject(raw)
+        ? [[libraryId, pickStrings(raw, LIBRARY_NAV_KEYS)]]
+        : [],
+    ),
+  )
+}
+
+const isBoolean = (value: unknown) =>
+  typeof value === 'boolean' ? value : undefined
+const unlessUndefined =
+  <T>(sanitize: (value: unknown) => T) =>
+  (value: unknown) =>
+    value === undefined ? undefined : sanitize(value)
+
+// Per field: the sanitized value, or undefined to keep the current one.
+const PERSISTED_FIELDS: {
+  [K in keyof PersistedUIState]: (
+    value: unknown,
+  ) => PersistedUIState[K] | undefined
+} = {
+  isSidebarCollapsed: isBoolean,
+  isMiddleCollapsed: isBoolean,
+  isImmersive: isBoolean,
+  theme: unlessUndefined(sanitizeThemeMode),
+  comicLibraryViewMode: unlessUndefined(sanitizeComicLibraryViewMode),
+  comicLibrarySortMode: unlessUndefined(sanitizeComicLibrarySortMode),
+  selectedLibraryId: (value) =>
+    typeof value === 'string' || value === null ? value : undefined,
+  navStatus: (value) =>
+    isPlainObject(value) ? sanitizeNavStatus(value) : undefined,
+  favoritesNav: unlessUndefined(sanitizeFavoritesNav),
 }
 
 export function mergePersistedUI(
@@ -132,44 +144,14 @@ export function mergePersistedUI(
   current: UIState,
 ): UIState {
   if (!isPlainObject(persisted)) return current
-  const state = persisted as Partial<PersistedUIState>
-  return {
-    ...current,
-    isSidebarCollapsed:
-      typeof state.isSidebarCollapsed === 'boolean'
-        ? state.isSidebarCollapsed
-        : current.isSidebarCollapsed,
-    isMiddleCollapsed:
-      typeof state.isMiddleCollapsed === 'boolean'
-        ? state.isMiddleCollapsed
-        : current.isMiddleCollapsed,
-    isImmersive:
-      typeof state.isImmersive === 'boolean'
-        ? state.isImmersive
-        : current.isImmersive,
-    theme:
-      state.theme !== undefined
-        ? sanitizeThemeMode(state.theme)
-        : current.theme,
-    comicLibraryViewMode:
-      state.comicLibraryViewMode !== undefined
-        ? sanitizeComicLibraryViewMode(state.comicLibraryViewMode)
-        : current.comicLibraryViewMode,
-    comicLibrarySortMode:
-      state.comicLibrarySortMode !== undefined
-        ? sanitizeComicLibrarySortMode(state.comicLibrarySortMode)
-        : current.comicLibrarySortMode,
-    selectedLibraryId:
-      typeof state.selectedLibraryId === 'string' ||
-      state.selectedLibraryId === null
-        ? state.selectedLibraryId
-        : current.selectedLibraryId,
-    navStatus: sanitizeNavStatus(state.navStatus, current.navStatus),
-    favoritesNav:
-      state.favoritesNav !== undefined
-        ? sanitizeFavoritesNav(state.favoritesNav)
-        : current.favoritesNav,
+  const merged: UIState = { ...current }
+  for (const key of Object.keys(
+    PERSISTED_FIELDS,
+  ) as (keyof PersistedUIState)[]) {
+    const value = PERSISTED_FIELDS[key](persisted[key])
+    if (value !== undefined) Object.assign(merged, { [key]: value })
   }
+  return merged
 }
 
 const applyTheme = (theme: ThemeMode) => {

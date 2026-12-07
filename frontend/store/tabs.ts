@@ -1,10 +1,11 @@
 import { create } from 'zustand'
-import { isPlainObject } from '@/lib/api'
+import { isPlainObject } from '@/lib/guards'
 import {
   queueRemoteTabMutation,
   type RemoteTabMutation,
   type RemoteTabs,
 } from '@/lib/remote-tabs'
+import { readStorage, removeStorage } from '@/lib/storage'
 import type { LibraryType } from '@/types/library'
 
 export interface Tab {
@@ -38,39 +39,26 @@ function syncRemoteTabs(mutation: RemoteTabMutation | RemoteTabMutation[]) {
   })
 }
 
-function readLegacyTabIds() {
-  if (typeof window === 'undefined') return []
+/** Tab ids from the zustand `persist` value written before tabs synced. */
+export function parseLegacyTabIds(stored: unknown) {
+  if (!isPlainObject(stored) || !isPlainObject(stored.state)) return []
+  if (!Array.isArray(stored.state.tabs)) return []
 
-  try {
-    const raw = localStorage.getItem(LEGACY_TABS_STORAGE_KEY)
-    if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!isPlainObject(parsed) || !isPlainObject(parsed.state)) return []
-    if (!Array.isArray(parsed.state.tabs)) return []
-
-    const seen = new Set<string>()
-    const tabIds: string[] = []
-    for (const value of parsed.state.tabs) {
-      if (!isPlainObject(value)) continue
-      const id = value.id
-      if (typeof id !== 'string' || !id || seen.has(id)) continue
-      seen.add(id)
-      tabIds.push(id)
-    }
-    return tabIds
-  } catch (error) {
-    console.error('Failed to read legacy tabs:', error)
-    return []
+  const tabIds = new Set<string>()
+  for (const value of stored.state.tabs) {
+    if (!isPlainObject(value)) continue
+    const id = value.id
+    if (typeof id === 'string' && id) tabIds.add(id)
   }
+  return [...tabIds]
+}
+
+function readLegacyTabIds() {
+  return parseLegacyTabIds(readStorage(LEGACY_TABS_STORAGE_KEY))
 }
 
 function clearLegacyTabs() {
-  if (typeof window === 'undefined') return
-  try {
-    localStorage.removeItem(LEGACY_TABS_STORAGE_KEY)
-  } catch {
-    // ignore restricted storage contexts
-  }
+  removeStorage(LEGACY_TABS_STORAGE_KEY)
 }
 
 export function hydrateTabsFromRemote(

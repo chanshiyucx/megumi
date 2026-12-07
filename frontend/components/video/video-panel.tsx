@@ -27,6 +27,10 @@ export function VideoPanel({
   const video = useLibraryStore((state) => state.videos[videoId])
   const updateVideoTags = useLibraryStore((state) => state.updateVideoTags)
 
+  const toggleTag = (field: 'starred' | 'deleted') => {
+    if (video) void updateVideoTags(video.id, { [field]: !video[field] })
+  }
+
   const openTab = () => {
     if (!video || activeTab === video.id) return
     useTabsStore.getState().addTab({
@@ -43,10 +47,10 @@ export function VideoPanel({
         openTab()
         break
       case SHORTCUTS.toggleItemDeleted:
-        void updateVideoTags(video.id, { deleted: !video.deleted })
+        toggleTag('deleted')
         break
       case SHORTCUTS.toggleItemStarred:
-        void updateVideoTags(video.id, { starred: !video.starred })
+        toggleTag('starred')
         break
     }
   })
@@ -69,12 +73,8 @@ export function VideoPanel({
               <TagToggleButtons
                 starred={video.starred}
                 deleted={video.deleted}
-                onToggleStarred={() =>
-                  void updateVideoTags(video.id, { starred: !video.starred })
-                }
-                onToggleDeleted={() =>
-                  void updateVideoTags(video.id, { deleted: !video.deleted })
-                }
+                onToggleStarred={() => toggleTag('starred')}
+                onToggleDeleted={() => toggleTag('deleted')}
               />
             )}
           </>

@@ -1,14 +1,13 @@
 import { ArrowDownAZ, CalendarArrowDown, CalendarArrowUp } from 'lucide-react'
 import { useMemo } from 'react'
-import { VirtuosoGrid } from 'react-virtuoso'
-import { COVER_GRID_CLASS } from '@/components/media-card/grid-item'
+import { CoverGrid } from '@/components/media-card/cover-grid'
 import { Button } from '@/components/ui/button'
 import { usePanelNav } from '@/hooks/use-panel-nav'
 import { selectOrderedComicsForLibrary } from '@/lib/library-queries'
-import { cn, LIST_COLUMN_CLASS } from '@/lib/style'
+import { cn, LIST_PANEL_CLASS } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
 import { useUIStore } from '@/store/ui'
-import type { Comic, ComicLibrarySortMode, Library } from '@/types/library'
+import type { ComicLibrarySortMode, Library } from '@/types/library'
 import { ComicCard } from './comic-card'
 import { ComicPanel } from './comic-panel'
 
@@ -51,24 +50,9 @@ export function ComicLibrary({ selectedLibrary }: ComicLibraryProps) {
     openReader()
   }
 
-  const renderComicCard = (_index: number, comic: Comic) => (
-    <ComicCard
-      comic={comic}
-      isSelected={comicId === comic.id}
-      onClick={handleSelectComic}
-      onTags={updateComicTags}
-    />
-  )
-
   return (
     <div className="flex h-full w-full">
-      <div
-        className={cn(
-          'min-h-0 flex-col border-r',
-          LIST_COLUMN_CLASS,
-          middleClass,
-        )}
-      >
+      <div className={cn(LIST_PANEL_CLASS, middleClass)}>
         <div className="bg-base text-subtle flex h-8 items-center justify-between border-b px-3 text-xs">
           <Button
             aria-label="切换漫画排序"
@@ -85,16 +69,19 @@ export function ComicLibrary({ selectedLibrary }: ComicLibraryProps) {
           </Button>
           <span>COMICS ({comics.length})</span>
         </div>
-        <div aria-label="漫画列表" className="contents">
-          <VirtuosoGrid
-            className="flex-1"
-            data={comics}
-            computeItemKey={(_index, item) => item.id}
-            itemContent={renderComicCard}
-            listClassName={COVER_GRID_CLASS}
-            increaseViewportBy={600}
-          />
-        </div>
+        <CoverGrid
+          label="漫画列表"
+          items={comics}
+          itemKey={(comic) => comic.id}
+          renderItem={(comic) => (
+            <ComicCard
+              comic={comic}
+              isSelected={comicId === comic.id}
+              onClick={handleSelectComic}
+              onTags={updateComicTags}
+            />
+          )}
+        />
       </div>
 
       <ComicPanel

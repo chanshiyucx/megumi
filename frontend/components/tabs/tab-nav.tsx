@@ -1,18 +1,4 @@
 import {
-  closestCenter,
-  DndContext,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from '@dnd-kit/core'
-import { restrictToHorizontalAxis } from '@dnd-kit/modifiers'
-import {
-  horizontalListSortingStrategy,
-  SortableContext,
-  useSortable,
-} from '@dnd-kit/sortable'
-import {
   Columns2,
   InspectionPanel,
   PanelLeft,
@@ -21,13 +7,12 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { SortableList, useSortableItem } from '@/components/ui/sortable-list'
 import { useShortcuts } from '@/hooks/use-shortcuts'
 import { SHORTCUTS } from '@/lib/shortcuts'
 import { cn } from '@/lib/style'
 import { useTabsStore, type Tab } from '@/store/tabs'
 import { useUIStore } from '@/store/ui'
-
-const POINTER_SENSOR_OPTIONS = { activationConstraint: { distance: 8 } }
 
 interface TabItemProps {
   tab: Tab
@@ -37,21 +22,8 @@ interface TabItemProps {
 }
 
 function TabItem({ tab, isActive, onSelect, onRemove }: TabItemProps) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: tab.id })
-
-  const style = {
-    transform: transform
-      ? `translate3d(${transform.x}px, ${transform.y}px, 0)`
-      : undefined,
-    transition,
-  }
+  const { attributes, listeners, setNodeRef, style, isDragging } =
+    useSortableItem(tab.id)
 
   return (
     <div
@@ -104,7 +76,6 @@ export function TabNav() {
   const removeTab = useTabsStore((s) => s.removeTab)
   const reorderTab = useTabsStore((s) => s.reorderTab)
   const setActiveTab = useTabsStore((s) => s.setActiveTab)
-  const sensors = useSensors(useSensor(PointerSensor, POINTER_SENSOR_OPTIONS))
 
   const handleSidebar = () => {
     if (activeTab) setActiveTab('')
@@ -113,13 +84,6 @@ export function TabNav() {
   const handleMiddle = () => {
     if (activeTab) setActiveTab('')
     else toggleMiddle()
-  }
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event
-    if (!over || active.id === over.id) return
-
-    reorderTab(active.id as string, over.id as string)
   }
 
   // Steps through the library ('') and the tabs as one ring.
@@ -208,27 +172,21 @@ export function TabNav() {
         viewportClassName="flex-1"
         className="flex items-center gap-1"
       >
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={[restrictToHorizontalAxis]}
-          onDragEnd={handleDragEnd}
+        <SortableList
+          axis="horizontal"
+          ids={tabs.map((tab) => tab.id)}
+          onMove={reorderTab}
         >
-          <SortableContext
-            items={tabs.map((tab) => tab.id)}
-            strategy={horizontalListSortingStrategy}
-          >
-            {tabs.map((tab) => (
-              <TabItem
-                key={tab.id}
-                tab={tab}
-                isActive={activeTab === tab.id}
-                onSelect={setActiveTab}
-                onRemove={removeTab}
-              />
-            ))}
-          </SortableContext>
-        </DndContext>
+          {tabs.map((tab) => (
+            <TabItem
+              key={tab.id}
+              tab={tab}
+              isActive={activeTab === tab.id}
+              onSelect={setActiveTab}
+              onRemove={removeTab}
+            />
+          ))}
+        </SortableList>
       </ScrollArea>
     </div>
   )

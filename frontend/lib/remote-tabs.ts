@@ -1,9 +1,5 @@
-import {
-  apiReadOptional,
-  apiWrite,
-  createWriteQueue,
-  isPlainObject,
-} from '@/lib/api'
+import { apiReadOptional, apiWrite, createWriteQueue } from '@/lib/api'
+import { isPlainObject } from '@/lib/guards'
 
 export interface RemoteTabs {
   tabIds: string[]

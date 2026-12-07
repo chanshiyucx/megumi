@@ -1,9 +1,8 @@
 import { Book as BookIcon, Star } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { VirtuosoGrid } from 'react-virtuoso'
 import { ComicCard } from '@/components/comic/comic-card'
 import { GridImage } from '@/components/comic/comic-image'
-import { COVER_GRID_CLASS } from '@/components/media-card/grid-item'
+import { COVER_GRID_CLASS, CoverGrid } from '@/components/media-card/cover-grid'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
@@ -161,18 +160,15 @@ function FavoriteCoverList<Item extends { id: string; starred: boolean }>({
   if (!items.length) return <ListStatus />
 
   return (
-    <VirtuosoGrid
-      aria-label={label}
-      className="flex-1"
-      data={items}
-      computeItemKey={(_index, item) => item.id}
-      itemContent={(_index, item) => (
+    <CoverGrid
+      label={label}
+      items={items}
+      itemKey={(item) => item.id}
+      renderItem={(item) => (
         <div className={cn(!item.starred && 'opacity-40')}>
           {renderItem(item)}
         </div>
       )}
-      listClassName={COVER_GRID_CLASS}
-      increaseViewportBy={600}
     />
   )
 }

@@ -3,6 +3,7 @@ import {
   chapterFavoriteKey,
   comicIdForImageKey,
 } from '@/lib/favorites'
+import { getOwn, pickById } from '@/lib/guards'
 import type { ParagraphFavorite } from '@/lib/remote-paragraphs'
 import type {
   Book,
@@ -40,10 +41,6 @@ export interface FavoriteParagraphGroup {
   blocks: FavoriteParagraphBlock[]
 }
 
-function exists<T>(value: T | undefined): value is T {
-  return value !== undefined
-}
-
 function orderedLibraryIds(
   libraries: Record<string, Library>,
   type: LibraryType,
@@ -60,7 +57,7 @@ export function selectOrderedComics(
   comics: Record<string, Comic>,
 ) {
   return orderedLibraryIds(libraries, 'comic').flatMap((libraryId) =>
-    (libraryComics[libraryId] ?? []).map((id) => comics[id]).filter(exists),
+    pickById(getOwn(libraryComics, libraryId), comics),
   )
 }
 
@@ -71,8 +68,8 @@ export function selectOrderedBooks(
   books: Record<string, Book>,
 ) {
   return orderedLibraryIds(libraries, 'book').flatMap((libraryId) =>
-    (libraryAuthors[libraryId] ?? []).flatMap((authorId) =>
-      (authorBooks[authorId] ?? []).map((id) => books[id]).filter(exists),
+    (getOwn(libraryAuthors, libraryId) ?? []).flatMap((authorId) =>
+      pickById(getOwn(authorBooks, authorId), books),
     ),
   )
 }
@@ -83,7 +80,7 @@ export function selectOrderedVideos(
   videos: Record<string, Video>,
 ) {
   return orderedLibraryIds(libraries, 'video').flatMap((libraryId) =>
-    (libraryVideos[libraryId] ?? []).map((id) => videos[id]).filter(exists),
+    pickById(getOwn(libraryVideos, libraryId), videos),
   )
 }
 

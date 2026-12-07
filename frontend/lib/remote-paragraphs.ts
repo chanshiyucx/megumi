@@ -1,9 +1,10 @@
+import { apiReadOptional, apiWrite, createWriteQueue } from '@/lib/api'
 import {
-  apiReadOptional,
-  apiWrite,
-  createWriteQueue,
+  isNonEmptyString,
+  isNonNegativeInt,
   isPlainObject,
-} from '@/lib/api'
+  pickStrings,
+} from '@/lib/guards'
 import type { ParagraphAnchor } from '@/lib/paragraph-anchor'
 
 export interface ParagraphFavorite extends ParagraphAnchor {
@@ -18,14 +19,7 @@ export type RemoteParagraphMutation =
   | { operation: 'remove'; id: string }
 
 const writes = createWriteQueue()
-
-function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.length > 0
-}
-
-function isNonNegativeInt(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0
-}
+const OPTIONAL_CONTEXT_KEYS = ['prev', 'next', 'chapterTitle'] as const
 
 function normalizeParagraph(value: unknown): ParagraphFavorite | null {
   if (!isPlainObject(value)) return null
@@ -48,10 +42,11 @@ function normalizeParagraph(value: unknown): ParagraphFavorite | null {
     lineCount: value.lineCount,
     createdAt: value.createdAt,
   }
-  if (isNonEmptyString(value.prev)) paragraph.prev = value.prev
-  if (isNonEmptyString(value.next)) paragraph.next = value.next
-  if (isNonEmptyString(value.chapterTitle)) {
-    paragraph.chapterTitle = value.chapterTitle
+  // Optional context: empty strings are dropped like missing ones.
+  for (const [key, text] of Object.entries(
+    pickStrings(value, OPTIONAL_CONTEXT_KEYS),
+  )) {
+    if (text) paragraph[key as (typeof OPTIONAL_CONTEXT_KEYS)[number]] = text
   }
   return paragraph
 }

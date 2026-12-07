@@ -50,7 +50,8 @@ export function useTagReveal({ onTap, reveal = false }: TagRevealOptions) {
   return {
     ref,
     open: reveal && (pressed || hovered),
-    gestures: { ...press, ...(reveal ? hoverProps : {}) },
+    gestures:
+      reveal || onTap ? { ...press, ...(reveal ? hoverProps : {}) } : {},
     close,
   }
 }

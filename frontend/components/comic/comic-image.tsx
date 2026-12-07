@@ -7,11 +7,11 @@ import {
   useState,
 } from 'react'
 import { GridItem } from '@/components/media-card/grid-item'
+import { useMouseHover } from '@/components/media-card/hooks/use-tag-reveal'
 import { TagOverlay } from '@/components/media-card/tag-overlay'
 import { stopPointerProps } from '@/hooks/use-press-gestures'
 import { cn } from '@/lib/style'
 import type { Image, ImageTagWriter } from '@/types/library'
-import { useImageTags } from './hooks/use-image-tags'
 import { scheduleOriginal, type OriginalJob } from './lib/original-queue'
 
 // Retry delays for a failed page image; the thumbnail stays up meanwhile.
@@ -29,6 +29,31 @@ interface GridImageProps extends ImageProps {
   className?: string
   loading?: 'eager' | 'lazy'
   revealTags?: boolean
+}
+
+function useImageTags(comicId: string, image: Image, onTags?: ImageTagWriter) {
+  const { hovered, hoverProps } = useMouseHover()
+  const onStar = onTags
+    ? () => {
+        void onTags(comicId, image.path, { starred: !image.starred })
+      }
+    : undefined
+  return {
+    hoverProps,
+    controls: {
+      open: hovered,
+      title: image.filename,
+      starred: image.starred,
+      onStar,
+    },
+  }
+}
+
+function safeDimensions(image: Image) {
+  return {
+    width: Math.max(1, image.width),
+    height: Math.max(1, image.height),
+  }
 }
 
 export function GridImage({
@@ -131,6 +156,9 @@ function ProgressiveImage({
   const retries = attempt.url === url ? attempt.retries : 0
   const retryTimerRef = useRef<number | null>(null)
   const jobRef = useRef<OriginalJob | null>(null)
+  // Tracks synchronous cached loads from child OriginalImage's useLayoutEffect
+  // so our scheduling useEffect never leaks a zombie urgent job into the queue.
+  const loadedUrlRef = useRef('')
 
   const started = urgent || startedUrl === url
   const loaded = loadedUrl === url
@@ -145,11 +173,13 @@ function ProgressiveImage({
   // One job per URL and retry round: a refresh that re-versions the page
   // starts over.
   useEffect(() => {
+    if (loadedUrlRef.current === url) return
     const job = schedule()
     jobRef.current = job
     return () => {
       job.finish()
       jobRef.current = null
+      loadedUrlRef.current = ''
       if (retryTimerRef.current !== null) {
         clearTimeout(retryTimerRef.current)
         retryTimerRef.current = null
@@ -162,11 +192,14 @@ function ProgressiveImage({
   }, [urgent, rank])
 
   const markLoaded = () => {
+    loadedUrlRef.current = url
     setLoadedUrl(url)
     jobRef.current?.finish()
+    jobRef.current = null
   }
 
   const requeue = (nextRetries: number) => {
+    loadedUrlRef.current = ''
     setStartedUrl('')
     setAttempt({ url, retries: nextRetries })
     setRound((value) => value + 1)
@@ -175,6 +208,7 @@ function ProgressiveImage({
   // The slot is freed at once: nothing downloads while a retry waits.
   const handleError = () => {
     jobRef.current?.finish()
+    jobRef.current = null
     if (retries >= RETRY_DELAYS_MS.length) {
       setFailedUrl(url)
       return
@@ -238,6 +272,7 @@ function ProgressiveImage({
 
 export function SingleImage({ comicId, image, onTags }: ImageProps) {
   const { hoverProps, controls } = useImageTags(comicId, image, onTags)
+  const { width, height } = safeDimensions(image)
 
   return (
     <figure
@@ -248,8 +283,8 @@ export function SingleImage({ comicId, image, onTags }: ImageProps) {
         {...hoverProps}
         className="group relative"
         style={{
-          aspectRatio: `${image.width} / ${image.height}`,
-          width: `min(100cqw, calc(100cqh * ${image.width / image.height}))`,
+          aspectRatio: `${width} / ${height}`,
+          width: `min(100cqw, calc(100cqh * ${width / height}))`,
         }}
       >
         <ProgressiveImage image={image} />
@@ -274,12 +309,13 @@ export function ScrollImage({
   rank,
 }: ScrollImageProps) {
   const { hoverProps, controls } = useImageTags(comicId, image, onTags)
+  const { width, height } = safeDimensions(image)
 
   return (
     <figure
       className={cn('group relative shrink-0', className)}
       style={{
-        aspectRatio: `${image.width} / ${image.height}`,
+        aspectRatio: `${width} / ${height}`,
       }}
       {...hoverProps}
     >

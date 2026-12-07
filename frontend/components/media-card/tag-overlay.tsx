@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
+import { stopPointerProps } from '@/hooks/use-press-gestures'
 import { cn } from '@/lib/style'
-import { TagButton } from './tag-button'
 import { TagIcon } from './tag-icon'
 
 interface TagOverlayProps {
@@ -19,6 +21,33 @@ interface TagOverlayProps {
 const SIZE = {
   bar: { button: 'h-9 w-9', icon: 'h-6 w-6' },
   card: { button: 'h-7 w-7', icon: 'h-5 w-5' },
+}
+
+function TagButton({
+  className,
+  onClick,
+  children,
+  ...props
+}: {
+  'aria-label': string
+  'aria-pressed': boolean
+  className?: string
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <Button
+      className={cn('bg-transparent hover:bg-transparent', className)}
+      {...stopPointerProps}
+      {...props}
+      onClick={(e) => {
+        e.stopPropagation()
+        onClick()
+      }}
+    >
+      {children}
+    </Button>
+  )
 }
 
 /**

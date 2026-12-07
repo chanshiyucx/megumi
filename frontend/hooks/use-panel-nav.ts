@@ -1,13 +1,23 @@
 import { cn } from '@/lib/style'
 import { useUIStore } from '@/store/ui'
-import { useIsPhone } from './use-is-phone'
+import { isPhoneViewport, useIsPhone } from './use-is-phone'
+
+export function openMiddleOnPhone() {
+  if (!isPhoneViewport()) return
+  const ui = useUIStore.getState()
+  ui.setSidebarCollapsed(true)
+  ui.setMiddleCollapsed(false)
+}
+
+export function openReaderOnPhone() {
+  if (!isPhoneViewport()) return
+  useUIStore.getState().setMiddleCollapsed(true)
+}
 
 export function usePanelNav() {
   const isPhone = useIsPhone()
   const isSidebarCollapsed = useUIStore((s) => s.isSidebarCollapsed)
   const isMiddleCollapsed = useUIStore((s) => s.isMiddleCollapsed)
-  const setSidebarCollapsed = useUIStore((s) => s.setSidebarCollapsed)
-  const setMiddleCollapsed = useUIStore((s) => s.setMiddleCollapsed)
 
   const readerVisible = !isPhone || (isSidebarCollapsed && isMiddleCollapsed)
 
@@ -20,21 +30,11 @@ export function usePanelNav() {
     'md:flex',
   )
 
-  const openMiddle = () => {
-    if (!isPhone) return
-    setSidebarCollapsed(true)
-    setMiddleCollapsed(false)
-  }
-  const openReader = () => {
-    if (!isPhone) return
-    setMiddleCollapsed(true)
-  }
-
   return {
     readerVisible,
     middleClass,
     readerClass,
-    openMiddle,
-    openReader,
+    openMiddle: openMiddleOnPhone,
+    openReader: openReaderOnPhone,
   }
 }

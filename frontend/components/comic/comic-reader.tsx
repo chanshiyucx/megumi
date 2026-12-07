@@ -140,6 +140,18 @@ export function ComicReader({ comicId }: ComicReaderProps) {
     if (isTocCollapsed) setRenderTocImages(false)
   }
 
+  // Fallback unmount when transitionend never fires (e.g. reduced motion or
+  // background tab switch during close).
+  useEffect(() => {
+    if (!isTocCollapsed || !renderTocImages) return
+    const timer = window.setTimeout(() => {
+      setRenderTocImages(false)
+    }, 350)
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [isTocCollapsed, renderTocImages])
+
   if (!comic) return null
 
   if (!images.length) {
@@ -174,7 +186,7 @@ export function ComicReader({ comicId }: ComicReaderProps) {
               onClick={toggleToc}
               aria-label={isTocCollapsed ? '展开目录' : '收起目录'}
               aria-expanded={!isTocCollapsed}
-              onMouseDown={(e) => {
+              onPointerDown={(e) => {
                 e.stopPropagation()
               }}
             >

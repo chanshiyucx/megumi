@@ -1,7 +1,7 @@
 'use client'
 
 import { RefreshCw } from 'lucide-react'
-import { useEffect, useEffectEvent } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { useLibraryStore } from '@/store/library'
@@ -17,25 +17,25 @@ export function App() {
   const loadError = useLibraryStore((state) => state.loadError)
   const hydrate = useLibraryStore((state) => state.hydrate)
   const refreshParagraphs = useParagraphsStore((state) => state.refresh)
-  const refreshHydrate = useEffectEvent(() =>
-    Promise.all([hydrate(), refreshParagraphs()]).then(() => undefined),
-  )
+  const lastAutoRefreshAtRef = useRef(0)
+
+  const runRefresh = async () => {
+    const [ok] = await Promise.all([hydrate(), refreshParagraphs()])
+    if (ok) lastAutoRefreshAtRef.current = Date.now()
+  }
+  const refreshHydrate = useEffectEvent(runRefresh)
 
   useEffect(() => {
     const cleanupThemeSync = initializeThemeSync()
     const cleanupProgressSync = initializeProgressSync()
     let inflight: Promise<void> | null = null
-    let lastAutoRefreshAt = 0
     const refresh = () => {
       const now = Date.now()
-      if (
-        lastAutoRefreshAt &&
-        now - lastAutoRefreshAt < AUTO_REFRESH_MIN_INTERVAL_MS
-      ) {
+      const last = lastAutoRefreshAtRef.current
+      if (last && now - last < AUTO_REFRESH_MIN_INTERVAL_MS) {
         return inflight ?? Promise.resolve()
       }
       if (inflight) return inflight
-      lastAutoRefreshAt = now
       inflight = refreshHydrate().finally(() => {
         inflight = null
       })
@@ -60,7 +60,11 @@ export function App() {
 
   if (loadStatus === 'idle' || loadStatus === 'loading') {
     return (
-      <div className="bg-surface flex h-dvh w-screen items-center justify-center">
+      <div
+        role="status"
+        aria-label="正在加载"
+        className="bg-surface flex h-dvh w-screen items-center justify-center"
+      >
         <Spinner size="large" />
       </div>
     )
@@ -70,7 +74,7 @@ export function App() {
     return (
       <div className="bg-surface text-subtle flex h-dvh w-screen flex-col items-center justify-center gap-3 p-6 text-center">
         <p className="max-w-lg text-sm">{loadError}</p>
-        <Button className="gap-2 px-3" onClick={() => void hydrate()}>
+        <Button className="gap-2 px-3" onClick={() => void runRefresh()}>
           <RefreshCw className="h-4 w-4" />
           重试
         </Button>

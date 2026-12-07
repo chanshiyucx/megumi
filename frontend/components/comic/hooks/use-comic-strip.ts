@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -29,6 +30,8 @@ const STEP_SETTLE_MS = 800
 // originals wait until the strip has moved slower for SETTLE_MS.
 const FAST_VIEWPORT_MS = 200
 const SETTLE_MS = 150
+// Subpixel rounding slack when matching a programmatic scroll offset.
+const SCROLL_EPSILON = 0.5
 
 interface UseComicStripOptions {
   images: Image[]
@@ -49,7 +52,9 @@ export function useComicStrip({
   const pendingScrollOffsetRef = useRef(0)
   const directionRef = useRef<1 | -1>(1)
   // Target of an in-flight smooth step, so repeated steps chain from it.
-  const stepTargetRef = useRef<number | null>(null)
+  const stepTargetRef = useRef<{ offset: number; direction: 1 | -1 } | null>(
+    null,
+  )
   const stepTimerRef = useRef<number | null>(null)
   const currentIndexRef = useRef(initialIndex)
   const visibleRangeRef = useRef<VisibleRange>(EMPTY_RANGE)
@@ -69,15 +74,24 @@ export function useComicStrip({
   const [visibleRange, setVisibleRange] = useState<VisibleRange>(EMPTY_RANGE)
   const [scrollingFast, setScrollingFast] = useState(false)
 
-  const layout = createLayout(
-    images,
-    containerSize.width,
-    containerSize.height,
-    orientation,
+  // Explicit memos: avoids O(N) layout & key rebuild on every visibleRange/star render.
+  const layout = useMemo(
+    () =>
+      createLayout(
+        images,
+        containerSize.width,
+        containerSize.height,
+        orientation,
+      ),
+    [images, containerSize.width, containerSize.height, orientation],
   )
-  const layoutRestoreKey = `${containerSize.width}x${containerSize.height}:${orientation}:${images
-    .map((image) => `${image.width}x${image.height}`)
-    .join('|')}`
+  const layoutRestoreKey = useMemo(
+    () =>
+      `${containerSize.width}x${containerSize.height}:${orientation}:${images
+        .map((image) => `${image.width}x${image.height}`)
+        .join('|')}`,
+    [containerSize.width, containerSize.height, orientation, images],
+  )
 
   useEffect(() => {
     onCurrentIndexChangeRef.current = onCurrentIndexChange
@@ -131,12 +145,12 @@ export function useComicStrip({
 
   const flushScrollState = () => {
     frameRef.current = null
-    const layout = layoutRef.current
+    const currentLayout = layoutRef.current
     const scrollOffset = pendingScrollOffsetRef.current
-    if (!layout) return
-    trackSpeed(scrollOffset, layout.viewportSize)
+    if (!currentLayout) return
+    trackSpeed(scrollOffset, currentLayout.viewportSize)
 
-    const nextIndex = getComicStripCurrentIndex(layout, scrollOffset)
+    const nextIndex = getComicStripCurrentIndex(currentLayout, scrollOffset)
     if (nextIndex !== currentIndexRef.current) {
       currentIndexRef.current = nextIndex
       onCurrentIndexChangeRef.current?.(nextIndex)
@@ -144,7 +158,7 @@ export function useComicStrip({
 
     const nextRange = mergeVisibleRange(
       visibleRangeRef.current,
-      getVisibleRange(layout, scrollOffset, directionRef.current),
+      getVisibleRange(currentLayout, scrollOffset, directionRef.current),
     )
     if (nextRange) {
       visibleRangeRef.current = nextRange
@@ -156,69 +170,99 @@ export function useComicStrip({
     const container = containerRef.current
     if (!container) return
     const scrollOffset = getScrollOffset(container, orientation)
-    if (scrollOffset === pendingScrollOffsetRef.current) return
-    directionRef.current =
-      scrollOffset > pendingScrollOffsetRef.current ? 1 : -1
-    pendingScrollOffsetRef.current = scrollOffset
     if (
-      stepTargetRef.current !== null &&
-      Math.abs(scrollOffset - stepTargetRef.current) < 1
+      Math.abs(scrollOffset - pendingScrollOffsetRef.current) < SCROLL_EPSILON
+    ) {
+      return
+    }
+    const scrollDir: 1 | -1 =
+      scrollOffset > pendingScrollOffsetRef.current ? 1 : -1
+    directionRef.current = scrollDir
+    pendingScrollOffsetRef.current = scrollOffset
+
+    const stepTarget = stepTargetRef.current
+    if (
+      stepTarget !== null &&
+      (stepTarget.direction > 0
+        ? scrollOffset >= stepTarget.offset - 1
+        : scrollOffset <= stepTarget.offset + 1)
     ) {
       stepTargetRef.current = null
+      if (stepTimerRef.current !== null) {
+        clearTimeout(stepTimerRef.current)
+        stepTimerRef.current = null
+      }
     }
     if (frameRef.current !== null) return
     frameRef.current = requestAnimationFrame(flushScrollState)
   }
 
-  const jumpTo = (targetIndex?: number) => {
-    if (!images.length) return
+  const currentIndex = useCallback(() => currentIndexRef.current, [])
 
-    const nextIndex = clamp(
-      targetIndex ?? currentIndexRef.current,
-      0,
-      images.length - 1,
-    )
-    currentIndexRef.current = nextIndex
+  const jumpTo = useCallback(
+    (targetIndex?: number) => {
+      if (!images.length) return
 
-    const container = containerRef.current
-    if (!container || !layout) {
-      pendingJumpRef.current = nextIndex
-      return
-    }
+      const nextIndex = clamp(
+        targetIndex ?? currentIndexRef.current,
+        0,
+        images.length - 1,
+      )
+      currentIndexRef.current = nextIndex
 
-    pendingJumpRef.current = null
-    scrolledLayoutRef.current = layout
-    // Reading goes on forward from wherever a jump lands, even a jump back.
-    directionRef.current = 1
-    const offset = moveToOffset(container, getJumpOffset(layout, nextIndex))
+      const container = containerRef.current
+      const currentLayout = layoutRef.current
+      if (!container || !currentLayout) {
+        pendingJumpRef.current = nextIndex
+        return
+      }
 
-    const nextRange = getVisibleRange(layout, offset, directionRef.current)
-    visibleRangeRef.current = nextRange
-    setVisibleRange(nextRange)
-  }
+      pendingJumpRef.current = null
+      scrolledLayoutRef.current = currentLayout
+      // Reading goes on forward from wherever a jump lands, even a jump back.
+      directionRef.current = 1
+      const offset = moveToOffset(
+        container,
+        getJumpOffset(currentLayout, nextIndex),
+      )
 
-  const step = (direction: 1 | -1) => {
-    const container = containerRef.current
-    if (!container || !layout) return
+      const nextRange = getVisibleRange(
+        currentLayout,
+        offset,
+        directionRef.current,
+      )
+      visibleRangeRef.current = nextRange
+      setVisibleRange(nextRange)
+    },
+    [images.length, moveToOffset],
+  )
 
-    const offset =
-      stepTargetRef.current ?? getScrollOffset(container, orientation)
-    const target = getStepOffset(layout, offset, direction)
-    if (target === null) return
+  const step = useCallback(
+    (direction: 1 | -1) => {
+      const container = containerRef.current
+      const currentLayout = layoutRef.current
+      if (!container || !currentLayout) return
 
-    stepTargetRef.current = target
-    if (stepTimerRef.current !== null) clearTimeout(stepTimerRef.current)
-    stepTimerRef.current = window.setTimeout(() => {
-      stepTargetRef.current = null
-      stepTimerRef.current = null
-    }, STEP_SETTLE_MS)
+      const offset =
+        stepTargetRef.current?.offset ?? getScrollOffset(container, orientation)
+      const target = getStepOffset(currentLayout, offset, direction)
+      if (target === null) return
 
-    container.scrollTo(
-      orientation === 'horizontal'
-        ? { left: target, behavior: 'smooth' }
-        : { top: target, behavior: 'smooth' },
-    )
-  }
+      stepTargetRef.current = { offset: target, direction }
+      if (stepTimerRef.current !== null) clearTimeout(stepTimerRef.current)
+      stepTimerRef.current = window.setTimeout(() => {
+        stepTargetRef.current = null
+        stepTimerRef.current = null
+      }, STEP_SETTLE_MS)
+
+      container.scrollTo(
+        orientation === 'horizontal'
+          ? { left: target, behavior: 'smooth' }
+          : { top: target, behavior: 'smooth' },
+      )
+    },
+    [orientation],
+  )
 
   useLayoutEffect(() => {
     const container = containerRef.current
@@ -248,9 +292,8 @@ export function useComicStrip({
 
   useLayoutEffect(() => {
     if (!images.length) {
-      currentIndexRef.current = 0
+      cancelPendingScroll()
       visibleRangeRef.current = EMPTY_RANGE
-      pendingJumpRef.current = 0
       scrolledLayoutRef.current = null
       return
     }
@@ -304,18 +347,18 @@ export function useComicStrip({
         ? prev
         : nextRange,
     )
-  }, [images.length, layoutRestoreKey, moveToOffset])
+  }, [cancelPendingScroll, images.length, layoutRestoreKey, moveToOffset])
 
   useEffect(() => cancelPendingScroll, [cancelPendingScroll])
 
   return {
     containerRef,
-    currentIndex: () => currentIndexRef.current,
+    currentIndex,
     jumpTo,
     step,
     layout,
     onScroll,
-    visibleRange,
+    visibleRange: images.length ? visibleRange : EMPTY_RANGE,
     // Pages passing by meanwhile don't request their originals.
     scrollingFast,
   }

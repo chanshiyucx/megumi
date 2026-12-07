@@ -3,7 +3,7 @@ import type { Image } from '@/types/library'
 // Pages kept mounted around the viewport, in viewports; more ahead than behind.
 const AHEAD_VIEWPORTS = 3
 const BEHIND_VIEWPORTS = 1
-const MAX_RENDERED_PAGES = 16
+export const MAX_RENDERED_PAGES = 16
 // A page edge this close to the viewport edge counts as aligned with it.
 const EDGE_SLOP = 2
 
@@ -46,14 +46,24 @@ export function clamp(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max)
 }
 
-function findFirstPageEndingAfter(pages: ComicPageLayout[], value: number) {
+// Pages ahead preload first; the nearest page behind comes after two ahead.
+export function preloadRank(index: number, range: VisibleRange) {
+  if (index > range.inViewEnd) return index - range.inViewEnd
+  if (index < range.inViewStart) return range.inViewStart - index + 2
+  return 0
+}
+
+function findFirstPageIndex(
+  pages: readonly ComicPageLayout[],
+  predicate: (page: ComicPageLayout) => boolean,
+): number {
   let low = 0
   let high = pages.length - 1
-  let result = pages.length - 1
+  let result = -1
 
   while (low <= high) {
-    const mid = Math.floor((low + high) / 2)
-    if (pages[mid].end > value) {
+    const mid = (low + high) >>> 1
+    if (predicate(pages[mid])) {
       result = mid
       high = mid - 1
     } else {
@@ -64,14 +74,17 @@ function findFirstPageEndingAfter(pages: ComicPageLayout[], value: number) {
   return result
 }
 
-function findLastPageStartingBefore(pages: ComicPageLayout[], value: number) {
+function findLastPageIndex(
+  pages: readonly ComicPageLayout[],
+  predicate: (page: ComicPageLayout) => boolean,
+): number {
   let low = 0
   let high = pages.length - 1
-  let result = 0
+  let result = -1
 
   while (low <= high) {
-    const mid = Math.floor((low + high) / 2)
-    if (pages[mid].start < value) {
+    const mid = (low + high) >>> 1
+    if (predicate(pages[mid])) {
       result = mid
       low = mid + 1
     } else {
@@ -80,10 +93,26 @@ function findLastPageStartingBefore(pages: ComicPageLayout[], value: number) {
   }
 
   return result
+}
+
+function findFirstPageEndingAfter(
+  pages: readonly ComicPageLayout[],
+  value: number,
+) {
+  const index = findFirstPageIndex(pages, (page) => page.end > value)
+  return index === -1 ? pages.length - 1 : index
+}
+
+function findLastPageStartingBefore(
+  pages: readonly ComicPageLayout[],
+  value: number,
+) {
+  const index = findLastPageIndex(pages, (page) => page.start < value)
+  return index === -1 ? 0 : index
 }
 
 export function createLayout(
-  images: Image[],
+  images: readonly Image[],
   containerWidth: number,
   containerHeight: number,
   orientation: ComicStripOrientation,
@@ -259,7 +288,7 @@ export function mergeVisibleRange(
 }
 
 /**
- * Where a one-page step from `offset` lands.
+ * Where a one-page step from `offset` lands, or `null` if no progress is made.
  *
  * Horizontal: brings the page cut off by the far / near edge into view.
  * Vertical: puts the next / previous page's top at the viewport top.
@@ -269,52 +298,66 @@ export function getStepOffset(
   layout: ComicStripLayout,
   offset: number,
   direction: 1 | -1,
-) {
+): number | null {
   const { pages, viewportSize, totalSize } = layout
   const viewportEnd = offset + viewportSize
   const maxOffset = Math.max(0, totalSize - viewportSize)
-  let target: number
+  let rawTarget: number | null = null
 
   if (layout.orientation === 'vertical') {
     const current = pages[findFirstPageEndingAfter(pages, offset)]
     if (direction > 0 && current.end > viewportEnd + EDGE_SLOP) {
-      return clamp(
-        Math.min(viewportEnd, current.end - viewportSize),
-        0,
-        maxOffset,
-      )
+      rawTarget = Math.min(viewportEnd, current.end - viewportSize)
+    } else if (direction < 0 && current.start < offset - EDGE_SLOP) {
+      rawTarget = Math.max(offset - viewportSize, current.start)
+    } else if (direction > 0) {
+      const idx = findFirstPageIndex(pages, (p) => p.start > offset + EDGE_SLOP)
+      if (idx !== -1) rawTarget = pages[idx].start
+    } else {
+      const idx = findLastPageIndex(pages, (p) => p.start < offset - EDGE_SLOP)
+      if (idx !== -1) {
+        const page = pages[idx]
+        // Walk tall pages from their bottom edge upward, matching horizontal.
+        rawTarget =
+          page.size <= viewportSize + EDGE_SLOP
+            ? page.start
+            : page.end - viewportSize
+      }
     }
-    if (direction < 0 && current.start < offset - EDGE_SLOP) {
-      return clamp(Math.max(offset - viewportSize, current.start), 0, maxOffset)
-    }
-    const page =
-      direction > 0
-        ? pages.find((p) => p.start > offset + EDGE_SLOP)
-        : pages.findLast((p) => p.start < offset - EDGE_SLOP)
-    return page ? clamp(page.start, 0, maxOffset) : null
-  }
-
-  if (direction > 0) {
-    const page = pages.find((p) => p.end > viewportEnd + EDGE_SLOP)
-    if (!page) return null
-    target =
-      page.size <= viewportSize
-        ? page.end - viewportSize
-        : page.start > offset + EDGE_SLOP
-          ? page.start
-          : Math.min(viewportEnd, page.end - viewportSize)
-  } else {
-    const page = pages.findLast((p) => p.start < offset - EDGE_SLOP)
-    if (!page) return null
-    target =
-      page.size <= viewportSize
-        ? page.start
-        : page.end < viewportEnd - EDGE_SLOP
+  } else if (direction > 0) {
+    const idx = findFirstPageIndex(
+      pages,
+      (p) => p.end > viewportEnd + EDGE_SLOP,
+    )
+    if (idx !== -1) {
+      const page = pages[idx]
+      rawTarget =
+        page.size <= viewportSize
           ? page.end - viewportSize
-          : Math.max(offset - viewportSize, page.start)
+          : page.start > offset + EDGE_SLOP
+            ? page.start
+            : Math.min(viewportEnd, page.end - viewportSize)
+    }
+  } else {
+    const idx = findLastPageIndex(pages, (p) => p.start < offset - EDGE_SLOP)
+    if (idx !== -1) {
+      const page = pages[idx]
+      rawTarget =
+        page.size <= viewportSize
+          ? page.start
+          : page.end < viewportEnd - EDGE_SLOP
+            ? page.end - viewportSize
+            : Math.max(offset - viewportSize, page.start)
+    }
   }
 
-  return clamp(target, 0, maxOffset)
+  if (rawTarget === null) return null
+  const clamped = clamp(rawTarget, 0, maxOffset)
+  // Never return a no-op step (e.g. already at 0 or maxOffset).
+  if (direction > 0 ? clamped <= offset + 0.5 : clamped >= offset - 0.5) {
+    return null
+  }
+  return clamped
 }
 
 /**

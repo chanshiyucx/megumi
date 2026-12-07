@@ -82,7 +82,11 @@ function GroupedList({
   return (
     <>
       {hasItems && (
-        <ScrollArea aria-label={label} viewportClassName="h-0 flex-1">
+        <ScrollArea
+          orientation="vertical"
+          aria-label={label}
+          viewportClassName="h-0 flex-1"
+        >
           {children}
         </ScrollArea>
       )}

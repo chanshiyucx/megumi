@@ -4,14 +4,18 @@ import { useLibraryStore } from '@/store/library'
 import { useParagraphsStore } from '@/store/paragraphs'
 import type { ComicImageStatus, FavoriteCategory } from '@/types/library'
 import {
-  selectFavoriteBooks,
+  createDetailQueue,
+  type DetailPriority,
+  type DetailTask,
+} from '../lib/detail-queue'
+import {
   selectFavoriteChapterGroups,
-  selectFavoriteComics,
   selectFavoriteImageGroups,
+  selectFavoriteItems,
   selectFavoriteParagraphGroups,
-  selectFavoriteVideos,
   selectOrderedBooks,
   selectOrderedComics,
+  selectOrderedVideos,
   type FavoriteParagraphBlock,
 } from '../lib/select-favorites'
 
@@ -21,6 +25,7 @@ const EMPTY_KEYS: string[] = []
 // Caps concurrent detail manifest requests across category switches and retries
 // so opening Favorites or switching categories cannot saturate bandwidth.
 const MAX_DETAIL_CONCURRENCY = 4
+const detailQueue = createDetailQueue(MAX_DETAIL_CONCURRENCY)
 
 export interface FavoritesLoadState {
   loading: boolean
@@ -28,71 +33,43 @@ export interface FavoritesLoadState {
   onRetry: () => void
 }
 
-interface DetailTask {
-  key: string
-  priority: number
-  manual?: boolean
-  run: () => Promise<unknown>
-}
-
-const pendingDetailTasks = new Map<string, DetailTask>()
-const runningDetailKeys = new Set<string>()
-
-function pumpDetailQueue() {
-  while (
-    runningDetailKeys.size < MAX_DETAIL_CONCURRENCY &&
-    pendingDetailTasks.size > 0
-  ) {
-    let next: DetailTask | undefined
-    for (const task of pendingDetailTasks.values()) {
-      if (!next || task.priority < next.priority) next = task
-    }
-    if (!next) break
-    pendingDetailTasks.delete(next.key)
-    runningDetailKeys.add(next.key)
-    const { key, run } = next
-    void Promise.resolve()
-      .then(run)
-      .catch(() => {})
-      .finally(() => {
-        runningDetailKeys.delete(key)
-        pumpDetailQueue()
-      })
-  }
-}
-
-function enqueueDetailTasks(tasks: readonly DetailTask[]) {
-  for (const task of tasks) {
-    if (runningDetailKeys.has(task.key)) continue
-    const existing = pendingDetailTasks.get(task.key)
-    if (existing) {
-      existing.priority = Math.min(existing.priority, task.priority)
-      if (!existing.manual || task.manual) existing.run = task.run
-      existing.manual = existing.manual || task.manual
-    } else {
-      pendingDetailTasks.set(task.key, { ...task })
-    }
-  }
-  pumpDetailQueue()
-}
-
-function clearPendingAutoDetailTasks(keys: ReadonlySet<string>) {
-  for (const key of keys) {
-    if (!pendingDetailTasks.get(key)?.manual) pendingDetailTasks.delete(key)
-  }
-}
-
-function summarizeLoadState(
+export function summarizeLoadState(
   ids: readonly string[],
-  statuses: readonly (ComicImageStatus | undefined)[],
+  getStatus: (id: string) => ComicImageStatus | undefined,
 ) {
-  const failedIds = ids.filter((_id, index) => statuses[index] === 'failed')
-  return {
-    loading: statuses.some(
-      (status) => !status || status === 'idle' || status === 'loading',
-    ),
-    failed: failedIds.length > 0,
-    failedIds,
+  const failedIds: string[] = []
+  let loading = false
+  for (const id of ids) {
+    const status = getStatus(id)
+    if (status === 'failed') failedIds.push(id)
+    else if (!status || status === 'idle' || status === 'loading')
+      loading = true
+  }
+  return { loading, failed: failedIds.length > 0, failedIds }
+}
+
+function buildAutoTasks(
+  prefix: string,
+  ids: readonly string[],
+  priority: DetailPriority,
+  getStatus: (id: string) => ComicImageStatus | undefined,
+  load: (id: string) => Promise<unknown>,
+  ownedKeys: Set<string>,
+  tasks: DetailTask[],
+) {
+  for (const id of ids) {
+    const key = `${prefix}:${id}`
+    ownedKeys.add(key)
+    const status = getStatus(id)
+    if (status && status !== 'idle') continue
+    tasks.push({
+      key,
+      priority,
+      run: async () => {
+        const latest = getStatus(id)
+        if (!latest || latest === 'idle') await load(id)
+      },
+    })
   }
 }
 
@@ -116,93 +93,82 @@ export function useFavorites(category: FavoriteCategory) {
   const getComicImages = useLibraryStore((state) => state.getComicImages)
   const getBookChapters = useLibraryStore((state) => state.getBookChapters)
 
+  const preferChapters = category === 'chapter'
+
   // Load details through one shared bounded pool, prioritizing the active category.
   useEffect(() => {
     const ownedKeys = new Set<string>()
     const tasks: DetailTask[] = []
-    const imagePriority = category === 'chapter' ? 1 : 0
-    const chapterPriority = category === 'chapter' ? 0 : 1
-    const state = useLibraryStore.getState()
+    buildAutoTasks(
+      'image',
+      favoriteImageComicIds,
+      preferChapters ? 1 : 0,
+      (id) => useLibraryStore.getState().comicImages[id]?.status,
+      getComicImages,
+      ownedKeys,
+      tasks,
+    )
+    buildAutoTasks(
+      'chapter',
+      favoriteChapterBookIds,
+      preferChapters ? 0 : 1,
+      (id) => useLibraryStore.getState().bookChapterStatus[id],
+      getBookChapters,
+      ownedKeys,
+      tasks,
+    )
 
-    for (const id of favoriteImageComicIds) {
-      const key = `image:${id}`
-      ownedKeys.add(key)
-      const status = state.comicImages[id]?.status
-      if (status && status !== 'idle') continue
-      tasks.push({
-        key,
-        priority: imagePriority,
-        run: async () => {
-          const latest = useLibraryStore.getState().comicImages[id]?.status
-          if (!latest || latest === 'idle') await getComicImages(id)
-        },
-      })
-    }
-
-    for (const id of favoriteChapterBookIds) {
-      const key = `chapter:${id}`
-      ownedKeys.add(key)
-      const status = state.bookChapterStatus[id]
-      if (status && status !== 'idle') continue
-      tasks.push({
-        key,
-        priority: chapterPriority,
-        run: async () => {
-          const latest = useLibraryStore.getState().bookChapterStatus[id]
-          if (!latest || latest === 'idle') await getBookChapters(id)
-        },
-      })
-    }
-
-    enqueueDetailTasks(tasks)
+    detailQueue.enqueue(tasks)
     return () => {
-      clearPendingAutoDetailTasks(ownedKeys)
+      detailQueue.clearPendingAuto(ownedKeys)
     }
   }, [
-    category,
+    preferChapters,
     favoriteChapterBookIds,
     favoriteImageComicIds,
     getBookChapters,
     getComicImages,
   ])
 
-  const imageLoad = summarizeLoadState(
-    favoriteImageComicIds,
-    favoriteImageComicIds.map((id) => comicImages[id]?.status),
-  )
-  const chapterLoad = summarizeLoadState(
-    favoriteChapterBookIds,
-    favoriteChapterBookIds.map((id) => bookChapterStatus[id]),
-  )
+  const buildLoadStatus = (
+    prefix: string,
+    ids: readonly string[],
+    getStatus: (id: string) => ComicImageStatus | undefined,
+    load: (id: string) => Promise<unknown>,
+  ): FavoritesLoadState => {
+    const summary = summarizeLoadState(ids, getStatus)
+    // While a manual retry batch (> MAX_DETAIL_CONCURRENCY) still has queued
+    // items waiting in the pool, show the loading spinner instead of keeping
+    // the failure banner visible.
+    const retrying = detailQueue.hasPendingManual(`${prefix}:`)
+    return {
+      loading: summary.loading || retrying,
+      failed: summary.failed && !retrying,
+      onRetry: () => {
+        detailQueue.enqueue(
+          summary.failedIds.map((id) => ({
+            key: `${prefix}:${id}`,
+            priority: 0,
+            manual: true,
+            run: () => load(id),
+          })),
+        )
+      },
+    }
+  }
 
-  const imageStatus: FavoritesLoadState = {
-    loading: imageLoad.loading,
-    failed: imageLoad.failed,
-    onRetry: () => {
-      enqueueDetailTasks(
-        imageLoad.failedIds.map((id) => ({
-          key: `image:${id}`,
-          priority: 0,
-          manual: true,
-          run: () => getComicImages(id),
-        })),
-      )
-    },
-  }
-  const chapterStatus: FavoritesLoadState = {
-    loading: chapterLoad.loading,
-    failed: chapterLoad.failed,
-    onRetry: () => {
-      enqueueDetailTasks(
-        chapterLoad.failedIds.map((id) => ({
-          key: `chapter:${id}`,
-          priority: 0,
-          manual: true,
-          run: () => getBookChapters(id),
-        })),
-      )
-    },
-  }
+  const imageStatus = buildLoadStatus(
+    'image',
+    favoriteImageComicIds,
+    (id) => comicImages[id]?.status,
+    getComicImages,
+  )
+  const chapterStatus = buildLoadStatus(
+    'chapter',
+    favoriteChapterBookIds,
+    (id) => bookChapterStatus[id],
+    getBookChapters,
+  )
 
   const paragraphs = useParagraphsStore((state) => state.paragraphs)
   const paragraphsStatus = useParagraphsStore((state) => state.status)
@@ -234,6 +200,10 @@ export function useFavorites(category: FavoriteCategory) {
     () => selectOrderedBooks(libraries, libraryAuthors, authorBooks, books),
     [libraries, libraryAuthors, authorBooks, books],
   )
+  const orderedVideos = useMemo(
+    () => selectOrderedVideos(libraries, libraryVideos, videos),
+    [libraries, libraryVideos, videos],
+  )
 
   const comicRetained = category === 'comic' ? keys : undefined
   const bookRetained = category === 'book' ? keys : undefined
@@ -242,16 +212,16 @@ export function useFavorites(category: FavoriteCategory) {
   const chapterRetained = category === 'chapter' ? keys : undefined
 
   const favoriteComics = useMemo(
-    () => selectFavoriteComics(orderedComics, comicRetained),
+    () => selectFavoriteItems(orderedComics, comicRetained),
     [orderedComics, comicRetained],
   )
   const favoriteBooks = useMemo(
-    () => selectFavoriteBooks(orderedBooks, bookRetained),
+    () => selectFavoriteItems(orderedBooks, bookRetained),
     [orderedBooks, bookRetained],
   )
   const favoriteVideos = useMemo(
-    () => selectFavoriteVideos(libraries, libraryVideos, videos, videoRetained),
-    [libraries, libraryVideos, videos, videoRetained],
+    () => selectFavoriteItems(orderedVideos, videoRetained),
+    [orderedVideos, videoRetained],
   )
   const favoriteImages = useMemo(
     () =>
@@ -262,13 +232,7 @@ export function useFavorites(category: FavoriteCategory) {
         favoriteImageComicIds,
         imageRetained,
       ),
-    [
-      orderedComics,
-      comics,
-      comicImages,
-      favoriteImageComicIds,
-      imageRetained,
-    ],
+    [orderedComics, comics, comicImages, favoriteImageComicIds, imageRetained],
   )
   const favoriteChapters = useMemo(
     () =>

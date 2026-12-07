@@ -1,16 +1,19 @@
-import { apiReadOptional, apiWrite } from '@/lib/api'
+import {
+  apiReadOptional,
+  apiWrite,
+  createWriteQueue,
+  isPlainObject,
+} from '@/lib/api'
 import type { FileTags } from '@/types/library'
 
-type TagTargetType = 'comic' | 'book' | 'video' | 'image' | 'chapter'
+export type TagTargetType = 'comic' | 'book' | 'video' | 'image' | 'chapter'
 
 export interface RemoteTags {
-  version: 1
   comics: Record<string, FileTags>
   books: Record<string, FileTags>
   videos: Record<string, FileTags>
   images: Record<string, FileTags>
   chapters: Record<string, FileTags>
-  updatedAt?: string
 }
 
 export interface TagTarget {
@@ -18,9 +21,10 @@ export interface TagTarget {
   targetId: string
 }
 
+const writes = createWriteQueue()
+
 export function emptyTags(): RemoteTags {
   return {
-    version: 1,
     comics: {},
     books: {},
     videos: {},
@@ -29,17 +33,29 @@ export function emptyTags(): RemoteTags {
   }
 }
 
-function normalizeTags(value: unknown): RemoteTags {
-  if (!value || typeof value !== 'object') return emptyTags()
-  const source = value as Partial<RemoteTags>
+function normalizeTagBucket(value: unknown): Record<string, FileTags> {
+  if (!isPlainObject(value)) return {}
+  const bucket: Record<string, FileTags> = {}
+  for (const [id, raw] of Object.entries(value)) {
+    if (!isPlainObject(raw)) continue
+    const tags: FileTags = {}
+    if (typeof raw.starred === 'boolean') tags.starred = raw.starred
+    if (typeof raw.deleted === 'boolean') tags.deleted = raw.deleted
+    if (tags.starred !== undefined || tags.deleted !== undefined) {
+      bucket[id] = tags
+    }
+  }
+  return bucket
+}
+
+export function normalizeTags(value: unknown): RemoteTags {
+  if (!isPlainObject(value)) return emptyTags()
   return {
-    version: 1,
-    comics: source.comics ?? {},
-    books: source.books ?? {},
-    videos: source.videos ?? {},
-    images: source.images ?? {},
-    chapters: source.chapters ?? {},
-    updatedAt: source.updatedAt,
+    comics: normalizeTagBucket(value.comics),
+    books: normalizeTagBucket(value.books),
+    videos: normalizeTagBucket(value.videos),
+    images: normalizeTagBucket(value.images),
+    chapters: normalizeTagBucket(value.chapters),
   }
 }
 
@@ -48,9 +64,12 @@ export function chapterTagId(bookTitle: string, chapterTitle: string) {
 }
 
 export async function fetchRemoteTags(): Promise<RemoteTags> {
+  await writes.idle()
   return normalizeTags(await apiReadOptional('/tags'))
 }
 
-export async function patchRemoteTags(target: TagTarget, tags: FileTags) {
-  await apiWrite('/tags', 'PATCH', { ...target, tags })
+export function patchRemoteTags(target: TagTarget, tags: FileTags) {
+  return writes.run(async () => {
+    await apiWrite('/tags', 'PATCH', { ...target, tags })
+  })
 }

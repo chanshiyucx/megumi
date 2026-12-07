@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 
 // Smallest click target (h-4); favorites whose targets overlap share one.
 const HIT_SIZE_PX = 16
@@ -16,7 +16,7 @@ export interface FavoriteMarker {
   label: string
 }
 
-interface MarkerGroup {
+export interface MarkerGroup {
   key: string
   // First marker's line; a click jumps here.
   lineIndex: number
@@ -27,15 +27,33 @@ interface MarkerGroup {
   label: string
 }
 
-function groupMarkers(markers: FavoriteMarker[], railHeight: number) {
-  const sorted = [...markers].sort((a, b) => a.top - b.top)
-  const minHit = railHeight > 0 ? (HIT_SIZE_PX / railHeight) * 100 : 0
+function clampPercent(value: number) {
+  return Math.max(0, Math.min(100, value))
+}
+
+export function groupMarkers(
+  markers: readonly FavoriteMarker[],
+  railHeight: number,
+) {
+  const sorted = markers.toSorted((a, b) => a.top - b.top)
+  const minHit =
+    railHeight > 0 ? Math.min(100, (HIT_SIZE_PX / railHeight) * 100) : 0
   const groups: MarkerGroup[] = []
   for (const marker of sorted) {
-    // The marker's span, grown around its middle to the smallest target.
+    // Grow around the marker's middle to at least minHit, then shift (rather
+    // than clip) into [0, 100] so edge targets keep the full hit height.
     const middle = (marker.top + marker.bottom) / 2
-    const top = Math.min(marker.top, middle - minHit / 2)
-    const bottom = Math.max(marker.bottom, middle + minHit / 2)
+    let top = Math.min(marker.top, middle - minHit / 2)
+    let bottom = Math.max(marker.bottom, middle + minHit / 2)
+    if (top < 0) {
+      bottom = Math.min(100, bottom - top)
+      top = 0
+    } else if (bottom > 100) {
+      top = Math.max(0, top - (bottom - 100))
+      bottom = 100
+    }
+    top = clampPercent(top)
+    bottom = clampPercent(bottom)
     const group = groups.at(-1)
     if (group && top < group.bottom) {
       group.count += 1
@@ -64,23 +82,25 @@ interface FavoriteRailProps {
   onJump: (lineIndex: number) => void
 }
 
-export function FavoriteRail({
-  markers,
-  right,
-  onJump,
-}: FavoriteRailProps) {
+export function FavoriteRail({ markers, right, onJump }: FavoriteRailProps) {
   const railRef = useRef<HTMLDivElement>(null)
   const [railHeight, setRailHeight] = useState(0)
   const hasMarkers = markers.length > 0
-  const groups = groupMarkers(markers, railHeight)
+  // Explicit memo: the React Compiler leaves this uncached.
+  const groups = useMemo(
+    () => groupMarkers(markers, railHeight),
+    [markers, railHeight],
+  )
 
   useLayoutEffect(() => {
     const rail = railRef.current
     if (!rail) return
-    const observer = new ResizeObserver(() => {
+    const update = () => {
       // A hidden reader measures 0; keep the groups it had.
       if (rail.clientHeight > 0) setRailHeight(rail.clientHeight)
-    })
+    }
+    update()
+    const observer = new ResizeObserver(update)
     observer.observe(rail)
     return () => {
       observer.disconnect()

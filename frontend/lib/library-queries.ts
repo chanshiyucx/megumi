@@ -1,4 +1,4 @@
-import type { Book, Comic, ComicLibrarySortMode, Video } from '@/types/library'
+import type { Comic, ComicLibrarySortMode } from '@/types/library'
 
 const titleCollator = new Intl.Collator(undefined, {
   numeric: true,
@@ -10,16 +10,6 @@ export const compareTitles = titleCollator.compare
 interface TaggedItem {
   starred: boolean
   deleted: boolean
-}
-
-interface BookCollectionState {
-  books: Record<string, Book>
-  authorBooks: Record<string, string[]>
-}
-
-interface VideoCollectionState {
-  videos: Record<string, Video>
-  libraryVideos: Record<string, string[]>
 }
 
 function exists<T>(value: T | undefined): value is T {
@@ -55,22 +45,12 @@ export function selectOrderedComicsForLibrary(
     .toSorted((a, b) => compareComicOrder(a, b, sortMode))
 }
 
-export function selectOrderedBooksForAuthor(
-  state: BookCollectionState,
-  authorId: string,
+export function selectOrderedByTag<T extends TaggedItem>(
+  ids: readonly string[] | undefined,
+  byId: Record<string, T>,
 ) {
-  return (state.authorBooks[authorId] ?? [])
-    .map((id) => state.books[id])
-    .filter(exists)
-    .toSorted(compareTagPriority)
-}
-
-export function selectOrderedVideosForLibrary(
-  state: VideoCollectionState,
-  libraryId: string,
-) {
-  return (state.libraryVideos[libraryId] ?? [])
-    .map((id) => state.videos[id])
+  return (ids ?? [])
+    .map((id) => byId[id])
     .filter(exists)
     .toSorted(compareTagPriority)
 }

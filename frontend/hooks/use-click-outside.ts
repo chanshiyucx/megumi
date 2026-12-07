@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, type RefObject } from 'react'
 
-/** Calls `handler` on a press outside `ref` while `enabled`. */
+/** Calls `handler` on a primary pointer press outside `ref` while `enabled`. */
 export function useClickOutside<T extends HTMLElement>(
   ref: RefObject<T | null>,
   handler: () => void,
@@ -11,13 +11,19 @@ export function useClickOutside<T extends HTMLElement>(
   useEffect(() => {
     if (!enabled) return
 
-    const handleMouseDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onOutside()
+    const handlePointerDown = (e: PointerEvent) => {
+      if (!e.isPrimary) return
+      const target = ref.current
+      if (!target) return
+      const inside = e.composedPath().includes(target)
+      if (!inside) onOutside()
     }
 
-    document.addEventListener('mousedown', handleMouseDown)
+    // Listen on window (not document) so React's document-delegated
+    // onPointerDown stopPropagation() (e.g. TOC toggle buttons) blocks this.
+    window.addEventListener('pointerdown', handlePointerDown)
     return () => {
-      document.removeEventListener('mousedown', handleMouseDown)
+      window.removeEventListener('pointerdown', handlePointerDown)
     }
   }, [ref, enabled])
 }

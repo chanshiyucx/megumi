@@ -1,4 +1,3 @@
-import { type MouseEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/style'
 import type { ComicProgress } from '@/types/library'
@@ -23,7 +22,6 @@ interface GridItemProps {
   revealTags?: boolean
   loading?: 'eager' | 'lazy'
   onClick: () => void
-  onContextMenu?: (e: MouseEvent) => void
   onStar?: () => void
   onDelete?: () => void
 }
@@ -40,7 +38,6 @@ export function GridItem({
   revealTags,
   loading,
   onClick,
-  onContextMenu,
   onStar,
   onDelete,
 }: GridItemProps) {
@@ -61,7 +58,6 @@ export function GridItem({
         className,
       )}
       onClick={revealTags ? undefined : onClick}
-      onContextMenu={onContextMenu}
       {...gestures}
     >
       <Button

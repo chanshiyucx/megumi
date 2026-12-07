@@ -1,36 +1,61 @@
-import { useEffect, useRef, type PointerEvent } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  type PointerEvent,
+  type TouchEvent,
+} from 'react'
 
-const DOUBLE_MS = 320 // max gap from first tap up to second tap down
-const LONG_PRESS_MS = 500 // a press held this long is a long press, not a tap
-const TAP_SLOP = 16 // a press may wiggle this much and still be a "tap"
-const GAP_SLOP_MOUSE = 40 // mouse double-click distance tolerance
-const GAP_SLOP_TOUCH = 56 // touch double-tap distance tolerance
+export const DOUBLE_MS = 320 // max gap from first tap up to second tap down
+export const LONG_PRESS_MS = 500 // a press held this long is a long press, not a tap
+export const TAP_SLOP = 16 // a press may wiggle this much and still be a "tap"
+export const GAP_SLOP_MOUSE = 40 // mouse double-click distance tolerance
+export const GAP_SLOP_TOUCH = 56 // touch double-tap distance tolerance
 
 export interface Press {
   pointerType: string
   x: number
   y: number
-  target: EventTarget
+  target: EventTarget | null
 }
 
-interface PressGestures {
+export interface PressPointerInput {
+  isPrimary: boolean
+  pointerId: number
+  pointerType: string
+  button: number
+  clientX: number
+  clientY: number
+  timeStamp: number
+  target: EventTarget | null
+}
+
+export interface PressGestureHandlers {
   onTap?: (press: Press) => void
   onDoubleTap?: (press: Press) => void
   // Touch and pen only: a mouse held down is still a click.
   onLongPress?: (press: Press) => void
 }
 
-// Spread onto a child that handles its own tap so the parent's don't fire.
+export interface PressTimerScheduler {
+  setTimeout: (fn: () => void, delayMs: number) => number
+  clearTimeout: (id: number) => void
+}
+
+// Spread onto a child that handles its own tap so the parent's tap/swipe
+// gestures don't fire. Deliberately lets pointerup and touchstart bubble so
+// an existing parent press or pinch-zoom gesture still terminates cleanly.
 export const stopPointerProps = {
   onPointerDown: (e: PointerEvent) => {
     e.stopPropagation()
   },
-  onPointerUp: (e: PointerEvent) => {
+  onTouchEnd: (e: TouchEvent) => {
     e.stopPropagation()
   },
 }
 
-function toPress(e: PointerEvent): Press {
+function toPress(e: PressPointerInput): Press {
   return {
     pointerType: e.pointerType,
     x: e.clientX,
@@ -39,8 +64,203 @@ function toPress(e: PointerEvent): Press {
   }
 }
 
-function isNonPrimaryMouseButton(e: PointerEvent) {
+function isNonPrimaryMouseButton(e: PressPointerInput) {
   return e.pointerType === 'mouse' && e.button !== 0
+}
+
+/**
+ * Pure, testable state machine for tap, double-tap and long-press gestures.
+ * Invariants:
+ * - A single tap sequence never fires both `onTap` and `onDoubleTap`.
+ * - Secondary fingers (pinch-zoom), non-primary mouse buttons, pointer cancels,
+ *   moved-then-returned pointers, and long-held presses never fire tap/double-tap.
+ */
+export function createPressGestureMachine(
+  getHandlers: () => PressGestureHandlers,
+  timers: PressTimerScheduler,
+) {
+  const down = {
+    active: false,
+    pointerId: -1,
+    x: 0,
+    y: 0,
+    time: 0,
+    moved: false,
+    isSecondTap: false,
+  }
+  const lastTap = {
+    valid: false,
+    pointerType: '',
+    time: 0,
+    x: 0,
+    y: 0,
+  }
+  let tapTimer: number | null = null
+  let longPressTimer: number | null = null
+  let longPressed = false
+
+  const resetLastTap = () => {
+    lastTap.valid = false
+    lastTap.pointerType = ''
+    lastTap.time = 0
+    lastTap.x = 0
+    lastTap.y = 0
+  }
+
+  const clearTap = () => {
+    if (tapTimer !== null) {
+      timers.clearTimeout(tapTimer)
+      tapTimer = null
+    }
+  }
+
+  const clearLongPress = () => {
+    if (longPressTimer !== null) {
+      timers.clearTimeout(longPressTimer)
+      longPressTimer = null
+    }
+  }
+
+  const cancelAll = () => {
+    down.active = false
+    down.isSecondTap = false
+    resetLastTap()
+    clearTap()
+    clearLongPress()
+    longPressed = false
+  }
+
+  return {
+    onPointerDown(e: PressPointerInput) {
+      if (!e.isPrimary || isNonPrimaryMouseButton(e)) {
+        cancelAll()
+        return
+      }
+
+      // Cancel any pending single tap as soon as a follow-up press lands so a
+      // deliberate double-tap cannot misfire as a tap while the finger is down.
+      clearTap()
+      clearLongPress()
+      longPressed = false
+
+      const handlers = getHandlers()
+      const gapSlop =
+        e.pointerType === 'touch' ? GAP_SLOP_TOUCH : GAP_SLOP_MOUSE
+      const gap = e.timeStamp - lastTap.time
+      const quick =
+        lastTap.valid &&
+        lastTap.pointerType === e.pointerType &&
+        gap >= 0 &&
+        gap < DOUBLE_MS
+      const near =
+        Math.abs(e.clientX - lastTap.x) < gapSlop &&
+        Math.abs(e.clientY - lastTap.y) < gapSlop
+      const isSecondTap = Boolean(handlers.onDoubleTap && quick && near)
+
+      down.active = true
+      down.pointerId = e.pointerId
+      down.x = e.clientX
+      down.y = e.clientY
+      down.time = e.timeStamp
+      down.moved = false
+      down.isSecondTap = isSecondTap
+
+      if (handlers.onLongPress && e.pointerType !== 'mouse' && !isSecondTap) {
+        const press = toPress(e)
+        longPressTimer = timers.setTimeout(() => {
+          longPressTimer = null
+          longPressed = true
+          getHandlers().onLongPress?.(press)
+        }, LONG_PRESS_MS)
+      }
+    },
+
+    onPointerMove(e: PressPointerInput) {
+      // pointermove reports button === -1 for mouse drags, so only check isPrimary.
+      if (!down.active || !e.isPrimary || e.pointerId !== down.pointerId) return
+      if (
+        Math.abs(e.clientX - down.x) > TAP_SLOP ||
+        Math.abs(e.clientY - down.y) > TAP_SLOP
+      ) {
+        down.moved = true
+        down.isSecondTap = false
+        clearLongPress()
+      }
+    },
+
+    onPointerUp(e: PressPointerInput) {
+      if (
+        !down.active ||
+        !e.isPrimary ||
+        e.pointerId !== down.pointerId ||
+        isNonPrimaryMouseButton(e)
+      ) {
+        return
+      }
+      const { x, y, time, moved, isSecondTap } = down
+      down.active = false
+      clearLongPress()
+
+      if (longPressed) {
+        longPressed = false
+        resetLastTap()
+        return
+      }
+      if (
+        moved ||
+        Math.abs(e.clientX - x) > TAP_SLOP ||
+        Math.abs(e.clientY - y) > TAP_SLOP
+      ) {
+        resetLastTap()
+        return
+      }
+
+      const handlers = getHandlers()
+      const press = toPress(e)
+      if (handlers.onDoubleTap && isSecondTap) {
+        clearTap()
+        resetLastTap()
+        // Ignore a long-held second press (e.g. iOS save-image menu).
+        if (e.timeStamp - time < LONG_PRESS_MS) handlers.onDoubleTap(press)
+        return
+      }
+
+      if (e.pointerType !== 'mouse' && e.timeStamp - time >= LONG_PRESS_MS) {
+        resetLastTap()
+        return
+      }
+
+      if (!handlers.onDoubleTap) {
+        resetLastTap()
+        handlers.onTap?.(press)
+        return
+      }
+
+      lastTap.valid = true
+      lastTap.pointerType = e.pointerType
+      lastTap.time = e.timeStamp
+      lastTap.x = e.clientX
+      lastTap.y = e.clientY
+
+      if (!handlers.onTap) return
+      clearTap()
+      tapTimer = timers.setTimeout(() => {
+        tapTimer = null
+        // Clear lastTap when single-tap fires so a jittery follow-up tap can
+        // never trigger onDoubleTap after onTap already fired.
+        resetLastTap()
+        getHandlers().onTap?.(press)
+      }, DOUBLE_MS)
+    },
+
+    onPointerCancel() {
+      cancelAll()
+    },
+
+    dispose() {
+      cancelAll()
+    },
+  }
 }
 
 /**
@@ -51,161 +271,42 @@ export function usePressGestures({
   onTap,
   onDoubleTap,
   onLongPress,
-}: PressGestures) {
-  const down = useRef({
-    active: false,
-    x: 0,
-    y: 0,
-    time: 0,
-    moved: false,
-    isSecondTap: false,
+}: PressGestureHandlers) {
+  const handlersRef = useRef<PressGestureHandlers>({
+    onTap,
+    onDoubleTap,
+    onLongPress,
   })
-  const lastTap = useRef({ time: 0, x: 0, y: 0 })
-  const tapTimer = useRef<number | null>(null)
-  const longPressTimer = useRef<number | null>(null)
-  const longPressed = useRef(false)
+  useLayoutEffect(() => {
+    handlersRef.current = { onTap, onDoubleTap, onLongPress }
+  })
 
-  const clearTap = () => {
-    if (tapTimer.current !== null) {
-      clearTimeout(tapTimer.current)
-      tapTimer.current = null
-    }
-  }
-  const clearLongPress = () => {
-    if (longPressTimer.current !== null) {
-      clearTimeout(longPressTimer.current)
-      longPressTimer.current = null
-    }
-  }
+  const machineRef = useRef<ReturnType<
+    typeof createPressGestureMachine
+  > | null>(null)
 
   useEffect(
     () => () => {
-      clearTap()
-      clearLongPress()
+      machineRef.current?.dispose()
     },
     [],
   )
 
-  const onPointerDown = (e: PointerEvent) => {
-    // A secondary finger (e.g. pinch-zoom) invalidates any in-progress tap.
-    if (!e.isPrimary) {
-      down.current.active = false
-      down.current.isSecondTap = false
-      lastTap.current = { time: 0, x: 0, y: 0 }
-      clearTap()
-      clearLongPress()
-      longPressed.current = false
-      return
+  return useMemo(() => {
+    const getMachine = () =>
+      (machineRef.current ??= createPressGestureMachine(
+        () => handlersRef.current,
+        {
+          setTimeout: (fn, delayMs) => window.setTimeout(fn, delayMs),
+          clearTimeout: (id) => window.clearTimeout(id),
+        },
+      ))
+
+    return {
+      onPointerDown: (e: PointerEvent) => getMachine().onPointerDown(e),
+      onPointerMove: (e: PointerEvent) => getMachine().onPointerMove(e),
+      onPointerUp: (e: PointerEvent) => getMachine().onPointerUp(e),
+      onPointerCancel: () => getMachine().onPointerCancel(),
     }
-    if (isNonPrimaryMouseButton(e)) {
-      clearLongPress()
-      return
-    }
-
-    // Cancel any pending single tap as soon as a follow-up press lands so a
-    // deliberate double-tap cannot misfire as a tap while the finger is down.
-    clearTap()
-    clearLongPress()
-    longPressed.current = false
-
-    const prev = lastTap.current
-    const gapSlop = e.pointerType === 'touch' ? GAP_SLOP_TOUCH : GAP_SLOP_MOUSE
-    const quick = prev.time > 0 && e.timeStamp - prev.time < DOUBLE_MS
-    const near =
-      Math.abs(e.clientX - prev.x) < gapSlop &&
-      Math.abs(e.clientY - prev.y) < gapSlop
-    const isSecondTap = Boolean(onDoubleTap && quick && near)
-
-    down.current = {
-      active: true,
-      x: e.clientX,
-      y: e.clientY,
-      time: e.timeStamp,
-      moved: false,
-      isSecondTap,
-    }
-
-    if (onLongPress && e.pointerType !== 'mouse' && !isSecondTap) {
-      const press = toPress(e)
-      longPressTimer.current = window.setTimeout(() => {
-        longPressTimer.current = null
-        longPressed.current = true
-        onLongPress(press)
-      }, LONG_PRESS_MS)
-    }
-  }
-
-  const onPointerMove = (e: PointerEvent) => {
-    // pointermove reports button === -1 for mouse drags, so only check isPrimary.
-    if (!down.current.active || !e.isPrimary) return
-    if (
-      Math.abs(e.clientX - down.current.x) > TAP_SLOP ||
-      Math.abs(e.clientY - down.current.y) > TAP_SLOP
-    ) {
-      down.current.moved = true
-      down.current.isSecondTap = false
-      clearLongPress()
-    }
-  }
-
-  const onPointerUp = (e: PointerEvent) => {
-    if (!down.current.active || !e.isPrimary || isNonPrimaryMouseButton(e)) {
-      return
-    }
-    const { x, y, time, moved, isSecondTap } = down.current
-    down.current.active = false
-    clearLongPress()
-
-    if (longPressed.current) {
-      longPressed.current = false
-      lastTap.current = { time: 0, x: 0, y: 0 }
-      return
-    }
-    if (
-      moved ||
-      Math.abs(e.clientX - x) > TAP_SLOP ||
-      Math.abs(e.clientY - y) > TAP_SLOP
-    ) {
-      lastTap.current = { time: 0, x: 0, y: 0 }
-      return
-    }
-
-    const press = toPress(e)
-    if (onDoubleTap && isSecondTap) {
-      clearTap()
-      lastTap.current = { time: 0, x: 0, y: 0 }
-      // Ignore a long-held second press (e.g. iOS save-image menu).
-      if (e.timeStamp - time < LONG_PRESS_MS) onDoubleTap(press)
-      return
-    }
-
-    if (e.pointerType !== 'mouse' && e.timeStamp - time >= LONG_PRESS_MS) {
-      lastTap.current = { time: 0, x: 0, y: 0 }
-      return
-    }
-
-    if (!onDoubleTap) {
-      lastTap.current = { time: 0, x: 0, y: 0 }
-      onTap?.(press)
-      return
-    }
-
-    lastTap.current = { time: e.timeStamp, x: e.clientX, y: e.clientY }
-    if (!onTap) return
-    clearTap()
-    tapTimer.current = window.setTimeout(() => {
-      tapTimer.current = null
-      onTap(press)
-    }, DOUBLE_MS)
-  }
-
-  const onPointerCancel = () => {
-    down.current.active = false
-    down.current.isSecondTap = false
-    lastTap.current = { time: 0, x: 0, y: 0 }
-    clearLongPress()
-    longPressed.current = false
-  }
-
-  return { onPointerDown, onPointerMove, onPointerUp, onPointerCancel }
+  }, [])
 }

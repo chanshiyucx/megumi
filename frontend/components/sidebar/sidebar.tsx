@@ -16,7 +16,7 @@ import {
 import { BookImage, Clapperboard, LibraryBig, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { usePanelNav } from '@/hooks/use-panel-nav'
+import { openMiddleOnPhone } from '@/hooks/use-panel-nav'
 import { cn } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
 import { useUIStore } from '@/store/ui'
@@ -35,7 +35,7 @@ const LibraryIcon = {
 
 const POINTER_SENSOR_OPTIONS = { activationConstraint: { distance: 8 } }
 const NAV_BUTTON_CLASS =
-  'h-8 w-full justify-start gap-2 rounded-none px-4 transition-all duration-300'
+  'h-8 w-full justify-start gap-2 rounded-none px-4 transition-colors duration-300'
 
 interface SortableLibraryItemProps {
   library: Library
@@ -81,7 +81,7 @@ function SortableLibraryItem({
         {...attributes}
         {...listeners}
         aria-label={`拖动排序 ${library.name}`}
-        className="focus-visible:outline-love flex h-8 shrink-0 cursor-grab touch-manipulation items-center pr-1 pl-4 focus-visible:outline-2 focus-visible:-outline-offset-2 active:cursor-grabbing"
+        className="focus-visible:outline-love flex h-8 shrink-0 cursor-grab touch-none items-center pr-1 pl-4 focus-visible:outline-2 focus-visible:-outline-offset-2 active:cursor-grabbing"
       >
         <Icon aria-hidden="true" className="h-4 w-4" />
       </button>
@@ -102,7 +102,6 @@ export function Sidebar() {
   const isSidebarCollapsed = useUIStore((s) => s.isSidebarCollapsed)
   const selectedLibraryId = useUIStore((s) => s.selectedLibraryId)
   const setSelectedLibraryId = useUIStore((s) => s.setSelectedLibraryId)
-  const { openMiddle } = usePanelNav()
 
   const libraries = useLibraryStore((s) => s.libraries)
   const refreshCurrentResource = useLibraryStore(
@@ -127,12 +126,12 @@ export function Sidebar() {
 
   const handleSelect = (library: Library) => {
     setSelectedLibraryId(library.id)
-    openMiddle()
+    openMiddleOnPhone()
   }
 
   const handleSelectFavorites = () => {
     setSelectedLibraryId(FAVORITES_LIBRARY_ID)
-    openMiddle()
+    openMiddleOnPhone()
   }
 
   return (
@@ -143,7 +142,11 @@ export function Sidebar() {
         isSidebarCollapsed ? 'hidden' : 'flex',
       )}
     >
-      <ScrollArea aria-label="库列表" viewportClassName="min-h-0 flex-1">
+      <ScrollArea
+        orientation="vertical"
+        aria-label="库列表"
+        viewportClassName="min-h-0 flex-1"
+      >
         <Button
           aria-current={
             selectedLibraryId === FAVORITES_LIBRARY_ID ? 'page' : undefined

@@ -3,7 +3,7 @@
 // until those are done and then run a few at a time, lowest rank first. A
 // preload ranked Infinity is held until its rank drops; one already running
 // finishes but no longer takes a slot, as nothing waits on it.
-const MAX_PRELOADS = 2
+const DEFAULT_MAX_PRELOADS = 2
 
 interface Job {
   urgent: boolean
@@ -17,60 +17,77 @@ export interface OriginalJob {
   finish: () => void
 }
 
-const jobs = new Set<Job>()
-let pumpQueued = false
+export function createOriginalQueue(
+  maxPreloads = DEFAULT_MAX_PRELOADS,
+  defer: (fn: () => void) => void = queueMicrotask,
+) {
+  const jobs = new Set<Job>()
+  let pumpQueued = false
 
-function run(job: Job) {
-  job.running = true
-  job.start()
-}
-
-// Deferred to a microtask: pages mount in DOM order, so a page above the
-// viewport would otherwise take a slot before the pages in view register.
-function schedulePump() {
-  if (pumpQueued) return
-  pumpQueued = true
-  queueMicrotask(() => {
-    pumpQueued = false
-    pump()
-  })
-}
-
-function pump() {
-  let preloads = 0
-  for (const job of jobs) {
-    if (!job.running) continue
-    if (job.urgent) return
-    if (job.rank !== Infinity) preloads += 1
+  function run(job: Job) {
+    job.running = true
+    job.start()
   }
-  const waiting = [...jobs]
-    .filter((job) => !job.running && job.rank !== Infinity)
-    .sort((a, b) => a.rank - b.rank)
-  for (const job of waiting.slice(0, Math.max(0, MAX_PRELOADS - preloads))) {
-    run(job)
+
+  // Deferred to a microtask: pages mount in DOM order, so a page above the
+  // viewport would otherwise take a slot before the pages in view register.
+  function schedulePump() {
+    if (pumpQueued) return
+    pumpQueued = true
+    defer(() => {
+      pumpQueued = false
+      pump()
+    })
+  }
+
+  function pump() {
+    let preloads = 0
+    for (const job of jobs) {
+      if (!job.running) continue
+      if (job.urgent) return
+      if (job.rank !== Infinity) preloads += 1
+    }
+    const slots = maxPreloads - preloads
+    if (slots <= 0) return
+
+    const waiting = [...jobs]
+      .filter((job) => !job.running && job.rank !== Infinity)
+      .sort((a, b) => a.rank - b.rank)
+    for (const job of waiting.slice(0, slots)) {
+      run(job)
+    }
+  }
+
+  return {
+    schedule(urgent: boolean, rank: number, start: () => void): OriginalJob {
+      const job: Job = { urgent, rank, running: false, start }
+      jobs.add(job)
+      if (urgent) run(job)
+      else schedulePump()
+
+      return {
+        update: (nextUrgent, nextRank) => {
+          if (!jobs.has(job)) return
+          job.urgent = nextUrgent
+          job.rank = nextRank
+          if (nextUrgent && !job.running) run(job)
+          schedulePump()
+        },
+        finish: () => {
+          if (jobs.delete(job)) schedulePump()
+        },
+      }
+    },
+    size: () => jobs.size,
   }
 }
+
+const defaultQueue = createOriginalQueue()
 
 export function scheduleOriginal(
   urgent: boolean,
   rank: number,
   start: () => void,
 ): OriginalJob {
-  const job: Job = { urgent, rank, running: false, start }
-  jobs.add(job)
-  if (urgent) run(job)
-  else schedulePump()
-
-  return {
-    update: (nextUrgent, nextRank) => {
-      if (!jobs.has(job)) return
-      job.urgent = nextUrgent
-      job.rank = nextRank
-      if (nextUrgent && !job.running) run(job)
-      schedulePump()
-    },
-    finish: () => {
-      if (jobs.delete(job)) schedulePump()
-    },
-  }
+  return defaultQueue.schedule(urgent, rank, start)
 }

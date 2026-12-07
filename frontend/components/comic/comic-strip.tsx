@@ -5,7 +5,7 @@ import { cn } from '@/lib/style'
 import type { Image, ImageTagWriter } from '@/types/library'
 import { ScrollImage } from './comic-image'
 import { useComicStrip } from './hooks/use-comic-strip'
-import type { ComicStripOrientation, VisibleRange } from './lib/strip-layout'
+import { preloadRank, type ComicStripOrientation } from './lib/strip-layout'
 
 export interface ComicStripHandle {
   // Last reported page, or the jump target.
@@ -41,13 +41,6 @@ interface StripPageProps {
   rank: number
   onHover?: (index: number | null) => void
   onTags: ImageTagWriter
-}
-
-// Pages ahead preload first; the nearest page behind comes after two ahead.
-function preloadRank(index: number, range: VisibleRange) {
-  if (index > range.inViewEnd) return index - range.inViewEnd
-  if (index < range.inViewStart) return range.inViewStart - index + 2
-  return 0
 }
 
 const StripPage = memo(function StripPage({

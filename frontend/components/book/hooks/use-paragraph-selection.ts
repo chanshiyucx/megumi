@@ -23,7 +23,23 @@ function lineElementOf(node: Node) {
   return element?.closest<HTMLElement>('[data-line-index]') ?? null
 }
 
-function sameSelection(
+function clampAxis(value: number, size: number) {
+  if (size <= BUTTON_EDGE_MARGIN * 2) return Math.round(size / 2)
+  return Math.round(
+    Math.min(Math.max(value, BUTTON_EDGE_MARGIN), size - BUTTON_EDGE_MARGIN),
+  )
+}
+
+export function clampButtonPoint(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+) {
+  return { x: clampAxis(x, width), y: clampAxis(y, height) }
+}
+
+export function sameSelection(
   a: ParagraphSelection | null,
   b: ParagraphSelection | null,
 ) {
@@ -88,23 +104,13 @@ export function useParagraphSelection(
 
     const rect = range.getBoundingClientRect()
     const box = container.getBoundingClientRect()
-    return {
-      lines,
-      x: Math.round(
-        Math.min(
-          Math.max(rect.left + rect.width / 2 - box.left, BUTTON_EDGE_MARGIN),
-          box.width - BUTTON_EDGE_MARGIN,
-        ),
-      ),
-      // Keep the button inside the reader when the selection runs off-screen.
-      y: Math.round(
-        Math.min(
-          Math.max(rect.top - box.top, BUTTON_EDGE_MARGIN),
-          box.height - BUTTON_EDGE_MARGIN,
-        ),
-      ),
-      docked: false,
-    }
+    const point = clampButtonPoint(
+      rect.left + rect.width / 2 - box.left,
+      rect.top - box.top,
+      box.width,
+      box.height,
+    )
+    return { lines, ...point, docked: false }
   })
 
   useEffect(() => {

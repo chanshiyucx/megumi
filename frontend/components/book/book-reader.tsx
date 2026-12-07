@@ -1,13 +1,16 @@
+import { useMemo } from 'react'
 import { SquareMenu, StepForward } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ReaderHeader, TagToggleButtons } from '@/components/ui/reader-header'
 import { RemoteProgressPrompt } from '@/components/ui/remote-progress-prompt'
 import { Spinner } from '@/components/ui/spinner'
-import type { JumpRequest } from '@/types/library'
+import type { Chapter, JumpRequest } from '@/types/library'
 import { getBookImageBaseUrl } from './book-line'
 import { BookText } from './book-text'
 import { TableOfContents } from './book-toc'
 import { useBookReadingSession } from './hooks/use-book-reading-session'
+
+const EMPTY_CHAPTERS: Chapter[] = []
 
 interface BookReaderProps {
   bookId: string
@@ -52,6 +55,11 @@ export function BookReader({
     toggleLines,
   } = useBookReadingSession({ bookId, surface, readerVisible, jumpRequest })
 
+  const favoriteChapters = useMemo(
+    () => chapters?.filter((chapter) => chapter.starred) ?? EMPTY_CHAPTERS,
+    [chapters],
+  )
+
   if (!book) return null
 
   if (!lines.length) {
@@ -87,7 +95,6 @@ export function BookReader({
   }
 
   const imageBaseUrl = getBookImageBaseUrl(book.path)
-  const favoriteChapters = chapters?.filter((chapter) => chapter.starred) ?? []
   const heading = currentChapter?.title || book.title
 
   return (
@@ -110,7 +117,7 @@ export function BookReader({
             <Button
               className="hover:bg-overlay h-6 w-6 bg-transparent"
               onClick={toggleToc}
-              onMouseDown={(e) => {
+              onPointerDown={(e) => {
                 e.stopPropagation()
               }}
               title={isTocCollapsed ? '展开目录' : '收起目录'}

@@ -1,9 +1,9 @@
+import { useMemo } from 'react'
 import { Book as BookIcon, Folder, Star, Trash2 } from 'lucide-react'
-import { useShallow } from 'zustand/react/shallow'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { usePanelNav } from '@/hooks/use-panel-nav'
-import { selectOrderedBooksForAuthor } from '@/lib/library-queries'
+import { selectOrderedByTag } from '@/lib/library-queries'
 import { cn, LIST_COLUMN_CLASS } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
 import { useProgressStore } from '@/store/progress'
@@ -91,15 +91,18 @@ export function BookLibrary({ selectedLibrary }: BookLibraryProps) {
     (s) => s.navStatus[selectedLibrary.id]?.bookId ?? '',
   )
 
-  const authors = useLibraryStore(
-    useShallow((s) => {
-      const authorIds = s.libraryAuthors[selectedLibrary.id] ?? []
-      return authorIds.map((id) => s.authors[id])
-    }),
-  )
+  const authorIds = useLibraryStore((s) => s.libraryAuthors[selectedLibrary.id])
+  const authorsById = useLibraryStore((s) => s.authors)
+  const bookIds = useLibraryStore((s) => s.authorBooks[authorId])
+  const booksById = useLibraryStore((s) => s.books)
 
-  const books = useLibraryStore(
-    useShallow((s) => selectOrderedBooksForAuthor(s, authorId)),
+  const authors = useMemo(
+    () => (authorIds ?? []).map((id) => authorsById[id]).filter(Boolean),
+    [authorIds, authorsById],
+  )
+  const books = useMemo(
+    () => selectOrderedByTag(bookIds, booksById),
+    [bookIds, booksById],
   )
 
   const handleSelectAuthor = (id: string) => {
@@ -121,7 +124,11 @@ export function BookLibrary({ selectedLibrary }: BookLibraryProps) {
           <div className="bg-base text-subtle border-b px-3 py-2 text-xs">
             AUTHORS ({authors.length})
           </div>
-          <ScrollArea aria-label="作者列表" viewportClassName="h-0 flex-1">
+          <ScrollArea
+            orientation="vertical"
+            aria-label="作者列表"
+            viewportClassName="h-0 flex-1"
+          >
             {authors.map((author) => (
               <AuthorItem
                 key={author.id}
@@ -137,7 +144,11 @@ export function BookLibrary({ selectedLibrary }: BookLibraryProps) {
           <div className="bg-base text-subtle border-b px-3 py-2 text-xs">
             BOOKS ({books.length})
           </div>
-          <ScrollArea aria-label="书籍列表" viewportClassName="h-0 flex-1">
+          <ScrollArea
+            orientation="vertical"
+            aria-label="书籍列表"
+            viewportClassName="h-0 flex-1"
+          >
             {books.map((book) => (
               <BookItem
                 key={book.id}

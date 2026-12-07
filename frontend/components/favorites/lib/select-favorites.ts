@@ -40,6 +40,10 @@ export interface FavoriteParagraphGroup {
   blocks: FavoriteParagraphBlock[]
 }
 
+function exists<T>(value: T | undefined): value is T {
+  return value !== undefined
+}
+
 function orderedLibraryIds(
   libraries: Record<string, Library>,
   type: LibraryType,
@@ -56,7 +60,7 @@ export function selectOrderedComics(
   comics: Record<string, Comic>,
 ) {
   return orderedLibraryIds(libraries, 'comic').flatMap((libraryId) =>
-    (libraryComics[libraryId] ?? []).map((id) => comics[id]),
+    (libraryComics[libraryId] ?? []).map((id) => comics[id]).filter(exists),
   )
 }
 
@@ -68,74 +72,36 @@ export function selectOrderedBooks(
 ) {
   return orderedLibraryIds(libraries, 'book').flatMap((libraryId) =>
     (libraryAuthors[libraryId] ?? []).flatMap((authorId) =>
-      (authorBooks[authorId] ?? []).map((id) => books[id]),
+      (authorBooks[authorId] ?? []).map((id) => books[id]).filter(exists),
     ),
   )
 }
 
-export function selectFavoriteComics(
-  orderedComics: readonly Comic[],
-  retained?: ReadonlySet<string>,
-) {
-  const items: Comic[] = []
-  const shownKeys: string[] = []
-  let count = 0
-
-  for (const comic of orderedComics) {
-    if (comic.starred) {
-      count += 1
-      if (retained) shownKeys.push(comic.id)
-      items.push(comic)
-    } else if (retained?.has(comic.id)) {
-      items.push(comic)
-    }
-  }
-
-  return { items, count, shownKeys }
-}
-
-export function selectFavoriteBooks(
-  orderedBooks: readonly Book[],
-  retained?: ReadonlySet<string>,
-) {
-  const items: Book[] = []
-  const shownKeys: string[] = []
-  let count = 0
-
-  for (const book of orderedBooks) {
-    if (book.starred) {
-      count += 1
-      if (retained) shownKeys.push(book.id)
-      items.push(book)
-    } else if (retained?.has(book.id)) {
-      items.push(book)
-    }
-  }
-
-  return { items, count, shownKeys }
-}
-
-export function selectFavoriteVideos(
+export function selectOrderedVideos(
   libraries: Record<string, Library>,
   libraryVideos: Record<string, string[]>,
   videos: Record<string, Video>,
+) {
+  return orderedLibraryIds(libraries, 'video').flatMap((libraryId) =>
+    (libraryVideos[libraryId] ?? []).map((id) => videos[id]).filter(exists),
+  )
+}
+
+export function selectFavoriteItems<T extends { id: string; starred: boolean }>(
+  orderedItems: readonly T[],
   retained?: ReadonlySet<string>,
 ) {
-  const items: Video[] = []
+  const items: T[] = []
   const shownKeys: string[] = []
   let count = 0
 
-  for (const libraryId of orderedLibraryIds(libraries, 'video')) {
-    for (const id of libraryVideos[libraryId] ?? []) {
-      const video = videos[id]
-      if (!video) continue
-      if (video.starred) {
-        count += 1
-        if (retained) shownKeys.push(video.id)
-        items.push(video)
-      } else if (retained?.has(video.id)) {
-        items.push(video)
-      }
+  for (const item of orderedItems) {
+    if (item.starred) {
+      count += 1
+      if (retained) shownKeys.push(item.id)
+      items.push(item)
+    } else if (retained?.has(item.id)) {
+      items.push(item)
     }
   }
 
@@ -220,9 +186,12 @@ function byPosition(a: ParagraphFavorite, b: ParagraphFavorite) {
  * Splits a book's paragraphs into blocks of consecutive lines or ones favorited
  * together (same createdAt, e.g. a selection spanning an illustration).
  */
-function toBlocks(paragraphs: ParagraphFavorite[], starred: boolean) {
+export function toBlocks(
+  paragraphs: readonly ParagraphFavorite[],
+  starred: boolean,
+) {
   const blocks: FavoriteParagraphBlock[] = []
-  for (const paragraph of [...paragraphs].sort(byPosition)) {
+  for (const paragraph of paragraphs.toSorted(byPosition)) {
     const block = blocks.at(-1)
     const last = block?.paragraphs.at(-1)
     if (

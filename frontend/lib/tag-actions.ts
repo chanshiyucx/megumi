@@ -1,5 +1,4 @@
 import {
-  chapterTagId,
   patchRemoteTags,
   type RemoteTags,
   type TagTarget,
@@ -11,43 +10,31 @@ interface TaggableItem {
   deleted?: boolean
 }
 
+type TagField = keyof FileTags
+
 interface CommitTagUpdateOptions {
   target: TagTarget
   tags: FileTags
-  latestTags: RemoteTags | null
-  apply: () => void
-  rollback: () => void
+  getLatestTags: () => RemoteTags | null
+  apply: (next: FileTags) => void
+  rollback: (next: FileTags) => void
+  rollbackSnapshot: FileTags
   errorMessage: string
+  write?: (target: TagTarget, tags: FileTags) => Promise<void>
 }
 
-export function comicTagTarget(comic: { title: string }): TagTarget {
-  return { targetType: 'comic', targetId: comic.title }
-}
+// Per-(target, field) monotonic sequence numbers prevent a failed earlier
+// write from rolling back a newer write to the same field.
+const fieldWriteSeqs = new Map<string, number>()
+let seqCounter = 0
 
-export function bookTagTarget(book: { title: string }): TagTarget {
-  return { targetType: 'book', targetId: book.title }
-}
-
-export function videoTagTarget(video: { title: string }): TagTarget {
-  return { targetType: 'video', targetId: video.title }
-}
-
-export function imageTagTarget(imageKey: string): TagTarget {
-  return { targetType: 'image', targetId: imageKey }
-}
-
-export function chapterTagTarget(
-  book: { title: string },
-  chapter: { title: string },
-): TagTarget {
-  return {
-    targetType: 'chapter',
-    targetId: chapterTagId(book.title, chapter.title),
-  }
+function fieldKey(target: TagTarget, field: TagField) {
+  return `${target.targetType}\0${target.targetId}\0${field}`
 }
 
 export function readRemoteTags(remoteTags: RemoteTags, target: TagTarget) {
-  return tagBucket(remoteTags, target)[target.targetId] ?? {}
+  const bucket = tagBucket(remoteTags, target)
+  return Object.hasOwn(bucket, target.targetId) ? bucket[target.targetId] : {}
 }
 
 export function applyFileTags(item: TaggableItem, tags: FileTags) {
@@ -57,32 +44,82 @@ export function applyFileTags(item: TaggableItem, tags: FileTags) {
   }
 }
 
-export function snapshotFileTags(item: TaggableItem): FileTags {
-  return {
-    starred: item.starred,
-    ...(item.deleted === undefined ? {} : { deleted: item.deleted }),
+/** Captures only the keys modified by `patch` so rollback never clobbers other fields. */
+export function snapshotPatchedTags(
+  item: TaggableItem,
+  patch: FileTags,
+): FileTags {
+  const snapshot: FileTags = {}
+  if (patch.starred !== undefined) snapshot.starred = item.starred
+  if (patch.deleted !== undefined && item.deleted !== undefined) {
+    snapshot.deleted = item.deleted
   }
+  return snapshot
 }
 
 export async function commitTagUpdate({
   target,
   tags,
-  latestTags,
+  getLatestTags,
   apply,
   rollback,
+  rollbackSnapshot,
   errorMessage,
+  write = patchRemoteTags,
 }: CommitTagUpdateOptions) {
-  apply()
+  const claimedSeq = new Map<TagField, number>()
+  const fields: TagField[] = []
+  if (tags.starred !== undefined) fields.push('starred')
+  if (tags.deleted !== undefined) fields.push('deleted')
+
+  for (const field of fields) {
+    const seq = ++seqCounter
+    claimedSeq.set(field, seq)
+    fieldWriteSeqs.set(fieldKey(target, field), seq)
+  }
+
+  apply(tags)
 
   try {
-    await patchRemoteTags(target, tags)
-    if (latestTags) {
-      const bucket = tagBucket(latestTags, target)
-      bucket[target.targetId] = { ...bucket[target.targetId], ...tags }
+    await write(target, tags)
+    const latest = getLatestTags()
+    if (latest) {
+      const bucket = tagBucket(latest, target)
+      const current = Object.hasOwn(bucket, target.targetId)
+        ? bucket[target.targetId]
+        : undefined
+      bucket[target.targetId] = { ...current, ...tags }
     }
+    // Re-apply still-latest fields so a concurrent detail/catalog refresh that
+    // landed before PATCH resolved cannot leave stale tags on screen.
+    const confirmed: FileTags = {}
+    let hasConfirmed = false
+    for (const [field, seq] of claimedSeq) {
+      if (fieldWriteSeqs.get(fieldKey(target, field)) !== seq) continue
+      confirmed[field] = tags[field]
+      hasConfirmed = true
+    }
+    if (hasConfirmed) apply(confirmed)
   } catch (error) {
     console.error(errorMessage, error)
-    rollback()
+    // Only roll back fields not superseded by a newer write. Restore from
+    // last confirmed server state in latestTags when available so rapid
+    // failing toggles cannot settle on an unconfirmed optimistic value.
+    const latest = getLatestTags()
+    const confirmed = latest ? readRemoteTags(latest, target) : undefined
+    const safeRollback: FileTags = {}
+    let hasRollback = false
+    for (const [field, seq] of claimedSeq) {
+      if (fieldWriteSeqs.get(fieldKey(target, field)) !== seq) continue
+      const fallback = latest
+        ? Boolean(confirmed?.[field])
+        : rollbackSnapshot[field]
+      if (fallback !== undefined) {
+        safeRollback[field] = fallback
+        hasRollback = true
+      }
+    }
+    if (hasRollback) rollback(safeRollback)
   }
 }
 

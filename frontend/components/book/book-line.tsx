@@ -24,11 +24,67 @@ export function getBookImageBaseUrl(bookUrl: string): string | null {
 interface BookLineProps {
   imageBaseUrl: string | null
   line: string
-  index?: number
+  index: number
   starred?: boolean
   // Neighbouring lines also favorited: the wash runs on into them.
   starredBefore?: boolean
   starredAfter?: boolean
+}
+
+/** Isolated so text-only lines (99%+ of a book) allocate zero state hooks. */
+function BookImageLine({ imageUrl, alt }: { imageUrl: string; alt: string }) {
+  const [loadedImageUrl, setLoadedImageUrl] = useState<string | null>(null)
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
+  // Bumped by a retry: a new <img> requests the picture again.
+  const [attempt, setAttempt] = useState(0)
+  const loaded = loadedImageUrl === imageUrl
+
+  return (
+    <figure className={cn(LINE_MEASURE_CLASS, 'pr-6 pb-4 pl-4')}>
+      {failedImageUrl === imageUrl ? (
+        <div className="bg-overlay text-subtle flex h-32 flex-col items-center justify-center gap-2 rounded-sm text-sm">
+          <span role="status">插图加载失败</span>
+          <Button
+            className="h-7 px-3"
+            onClick={() => {
+              setFailedImageUrl(null)
+              setAttempt((value) => value + 1)
+            }}
+          >
+            重试
+          </Button>
+        </div>
+      ) : (
+        <div
+          className={cn(
+            'flex items-center justify-center',
+            // Hold room until the picture loads to reduce layout shift.
+            !loaded && 'bg-overlay min-h-[50vh] rounded-sm',
+          )}
+        >
+          <img
+            key={attempt}
+            src={imageUrl}
+            alt={alt}
+            className="max-h-[75vh] max-w-full rounded-sm object-contain"
+            loading="lazy"
+            decoding="async"
+            onLoad={() => setLoadedImageUrl(imageUrl)}
+            onError={() => setFailedImageUrl(imageUrl)}
+          />
+          {!loaded && (
+            <span
+              role="status"
+              aria-label="插图加载中"
+              className="animate-delayed-fade-in"
+            >
+              <Spinner />
+            </span>
+          )}
+        </div>
+      )}
+    </figure>
+  )
 }
 
 // Explicit memo: a favorite toggle rebuilds the list; only changed lines
@@ -42,63 +98,12 @@ export const BookLine = memo(function BookLine({
   starredAfter,
 }: BookLineProps) {
   const imageFilename = parseBookImageFilename(line)
-  const imageUrl =
-    imageBaseUrl && imageFilename
-      ? new URL(encodeURIComponent(imageFilename), imageBaseUrl).toString()
-      : null
-  const [loadedImageUrl, setLoadedImageUrl] = useState<string | null>(null)
-  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null)
-  // Bumped by a retry: a new <img> requests the picture again.
-  const [attempt, setAttempt] = useState(0)
-
-  if (imageUrl) {
-    const loaded = loadedImageUrl === imageUrl
-    return (
-      <figure className={cn(LINE_MEASURE_CLASS, 'pr-6 pb-4 pl-4')}>
-        {failedImageUrl === imageUrl ? (
-          <div className="bg-overlay text-subtle flex h-32 flex-col items-center justify-center gap-2 rounded-sm text-sm">
-            <span role="status">插图加载失败</span>
-            <Button
-              className="h-7 px-3"
-              onClick={() => {
-                setFailedImageUrl(null)
-                setAttempt((value) => value + 1)
-              }}
-            >
-              重试
-            </Button>
-          </div>
-        ) : (
-          <div
-            className={cn(
-              'flex items-center justify-center',
-              // Hold room until the picture loads to reduce layout shift.
-              !loaded && 'bg-overlay min-h-[50vh] rounded-sm',
-            )}
-          >
-            <img
-              key={attempt}
-              src={imageUrl}
-              alt={imageFilename ?? '小说插图'}
-              className="max-h-[75vh] max-w-full rounded-sm object-contain"
-              loading="lazy"
-              decoding="async"
-              onLoad={() => setLoadedImageUrl(imageUrl)}
-              onError={() => setFailedImageUrl(imageUrl)}
-            />
-            {!loaded && (
-              <span
-                role="status"
-                aria-label="插图加载中"
-                className="animate-delayed-fade-in"
-              >
-                <Spinner />
-              </span>
-            )}
-          </div>
-        )}
-      </figure>
-    )
+  if (imageBaseUrl && imageFilename) {
+    const imageUrl = new URL(
+      encodeURIComponent(imageFilename),
+      imageBaseUrl,
+    ).toString()
+    return <BookImageLine imageUrl={imageUrl} alt={imageFilename} />
   }
 
   return (
@@ -111,7 +116,7 @@ export const BookLine = memo(function BookLine({
         // reaches a little past the text on every side (into pl-4, pr-6 and
         // pb-4) and runs on unbroken into favorited neighbours.
         starred &&
-          'before:bg-love/20 relative isolate before:absolute before:left-2 before:right-4 before:-z-10',
+          'before:bg-love/20 relative isolate before:absolute before:right-4 before:left-2 before:-z-10',
         starred &&
           (starredBefore
             ? 'before:top-0'

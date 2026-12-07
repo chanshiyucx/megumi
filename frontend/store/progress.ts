@@ -9,14 +9,13 @@ import { isApiConfigured } from '@/lib/api'
 import {
   emptyProgressSnapshot,
   fetchRemoteProgress,
+  normalizeProgressSnapshot,
   PROGRESS_COLLECTIONS,
   pushRemoteProgress,
   type ProgressCollection,
   type ProgressSnapshot,
 } from '@/lib/remote-progress'
 import type { BookProgress, ComicProgress } from '@/types/library'
-
-export type { ProgressCollection } from '@/lib/remote-progress'
 
 interface ProgressState {
   comics: Record<string, ComicProgress>
@@ -49,7 +48,6 @@ function progressKey(collection: ProgressCollection, id: string) {
   return `${collection}:${id}`
 }
 
-
 export function watchProgress(collection: ProgressCollection, id: string) {
   const key = progressKey(collection, id)
   viewing.set(key, (viewing.get(key) ?? 0) + 1)
@@ -64,7 +62,6 @@ export function watchProgress(collection: ProgressCollection, id: string) {
   }
 }
 
-
 function settleOffered(collection: ProgressCollection, id: string) {
   const state = useProgressStore.getState()
   const offered = state.remote[collection][id]
@@ -77,11 +74,14 @@ function settleOffered(collection: ProgressCollection, id: string) {
   })
 }
 
-
-function createDeferredStorage<S>(): PersistStorage<S> | undefined {
+function createDeferredStorage(): PersistStorage<ProgressSnapshot> | undefined {
   if (typeof window === 'undefined') return undefined
 
-  const pending = new Map<string, StorageValue<S>>()
+  const pending = new Map<string, StorageValue<ProgressSnapshot>>()
+  const lastWritten = new Map<
+    string,
+    { comics: ProgressSnapshot['comics']; books: ProgressSnapshot['books'] }
+  >()
   let timer: ReturnType<typeof setTimeout> | null = null
   const flush = () => {
     if (timer !== null) {
@@ -91,6 +91,10 @@ function createDeferredStorage<S>(): PersistStorage<S> | undefined {
     for (const [name, value] of pending) {
       try {
         localStorage.setItem(name, JSON.stringify(value))
+        lastWritten.set(name, {
+          comics: value.state.comics,
+          books: value.state.books,
+        })
       } catch (error) {
         console.error('Failed to save progress:', error)
       }
@@ -106,44 +110,56 @@ function createDeferredStorage<S>(): PersistStorage<S> | undefined {
     getItem: (name) => {
       const value = pending.get(name)
       if (value) return value
-      const stored = localStorage.getItem(name)
-      return stored ? (JSON.parse(stored) as StorageValue<S>) : null
+      try {
+        const stored = localStorage.getItem(name)
+        return stored
+          ? (JSON.parse(stored) as StorageValue<ProgressSnapshot>)
+          : null
+      } catch (error) {
+        console.error('Failed to read progress:', error)
+        return null
+      }
     },
     setItem: (name, value) => {
+      // Skip scheduling full-history serialization when only non-persisted
+      // fields (like `remote`) changed in the store.
+      const latest = pending.get(name)?.state ?? lastWritten.get(name)
+      if (
+        latest &&
+        latest.comics === value.state.comics &&
+        latest.books === value.state.books
+      ) {
+        return
+      }
       pending.set(name, value)
       timer ??= setTimeout(flush, PERSIST_DELAY_MS)
     },
     removeItem: (name) => {
       pending.delete(name)
-      localStorage.removeItem(name)
+      lastWritten.delete(name)
+      try {
+        localStorage.removeItem(name)
+      } catch {
+        // ignore restricted storage contexts
+      }
     },
   }
 }
 
-function asRecord<T>(value: unknown) {
-  return (value && typeof value === 'object' ? value : {}) as Record<string, T>
-}
-
-function mergePersistedProgress(
+export function mergePersistedProgress(
   persisted: unknown,
   current: ProgressState,
 ): ProgressState {
   if (!persisted || typeof persisted !== 'object') return current
-
-  const state = persisted as Partial<ProgressSnapshot>
-  const books = asRecord<BookProgress>(state.books)
-  // Older saves wrote '' before the first chapter, which the Worker refuses.
-  for (const entry of Object.values(books)) {
-    if (entry?.currentChapterTitle === '') delete entry.currentChapterTitle
-  }
+  const snapshot = normalizeProgressSnapshot(persisted)
   return {
     ...current,
-    comics: asRecord<ComicProgress>(state.comics),
-    books,
+    comics: snapshot.comics,
+    books: snapshot.books,
   }
 }
 
-function samePosition(a: BookProgress | undefined, b: BookProgress) {
+export function samePosition(a: BookProgress | undefined, b: BookProgress) {
   return (
     a?.current === b.current &&
     a.total === b.total &&
@@ -151,48 +167,60 @@ function samePosition(a: BookProgress | undefined, b: BookProgress) {
   )
 }
 
-function withNextLastRead<T extends BookProgress>(
+export function withNextLastRead<T extends BookProgress>(
   previous: BookProgress | undefined,
   progress: T,
+  floor = 0,
 ): T {
-  return previous && progress.lastRead <= previous.lastRead
-    ? { ...progress, lastRead: previous.lastRead + 1 }
+  const minLastRead = Math.max(previous?.lastRead ?? 0, floor)
+  return progress.lastRead <= minLastRead
+    ? { ...progress, lastRead: minLastRead + 1 }
     : progress
+}
+
+function schedulePush() {
+  if (!isApiConfigured() || pushTimer !== null) return
+  pushTimer = setTimeout(() => {
+    void pushProgress()
+  }, PUSH_DELAY_MS)
 }
 
 function markDirty(collection: ProgressCollection, id: string) {
   if (!isApiConfigured()) return
   dirty[collection].add(id)
-  if (pushTimer === null) {
-    pushTimer = setTimeout(() => {
-      void pushProgress()
-    }, PUSH_DELAY_MS)
-  }
+  schedulePush()
 }
 
-function chunkSnapshot(
+export function chunkSnapshot(
   snapshot: ProgressSnapshot,
   maxEntries: number,
   maxBytes: number,
 ) {
   const baseBytes = 24
+  const checkBytes = Number.isFinite(maxBytes)
   const chunks: ProgressSnapshot[] = []
   let chunk = emptyProgressSnapshot()
   let count = 0
   let bytes = baseBytes
   for (const collection of PROGRESS_COLLECTIONS) {
     for (const [id, entry] of Object.entries(snapshot[collection])) {
-      const entryBytes =
-        utf8.encode(JSON.stringify(id)).length +
-        utf8.encode(JSON.stringify(entry)).length +
-        2
+      const entryBytes = checkBytes
+        ? utf8.encode(JSON.stringify(id)).length +
+          utf8.encode(JSON.stringify(entry)).length +
+          2
+        : 0
       if (count && (count === maxEntries || bytes + entryBytes > maxBytes)) {
         chunks.push(chunk)
         chunk = emptyProgressSnapshot()
         count = 0
         bytes = baseBytes
       }
-      chunk[collection][id] = entry
+      Object.defineProperty(chunk[collection], id, {
+        value: entry,
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      })
       count += 1
       bytes += entryBytes
     }
@@ -201,14 +229,18 @@ function chunkSnapshot(
   return chunks
 }
 
-function markChunksDirty(chunks: ProgressSnapshot[]) {
+function markChunksDirty(chunks: ProgressSnapshot[], reschedule = false) {
+  let added = false
   for (const chunk of chunks) {
     for (const collection of PROGRESS_COLLECTIONS) {
-      for (const id of Object.keys(chunk[collection])) dirty[collection].add(id)
+      for (const id of Object.keys(chunk[collection])) {
+        dirty[collection].add(id)
+        added = true
+      }
     }
   }
+  if (added && reschedule) schedulePush()
 }
-
 
 function mergeRemote(snapshot: ProgressSnapshot) {
   const state = useProgressStore.getState()
@@ -243,8 +275,7 @@ function mergeRemote(snapshot: ProgressSnapshot) {
   })
 }
 
-
-export async function pushProgress({
+async function pushProgress({
   keepalive = false,
 }: { keepalive?: boolean } = {}) {
   if (pushTimer !== null) {
@@ -261,12 +292,18 @@ export async function pushProgress({
     dirty[collection].clear()
   }
 
-  let chunks = chunkSnapshot(
+  const allChunks = chunkSnapshot(
     patch,
     PUSH_CHUNK_ENTRIES,
     keepalive ? KEEPALIVE_CHUNK_BYTES : Infinity,
   )
-  if (keepalive) chunks = chunks.slice(0, 1)
+  // Keepalive sends at most one chunk; retain any remaining chunks as dirty
+  // and reschedule a normal push in case the tab stays open. Failed requests
+  // re-mark dirty without rescheduling so permanent errors never spin forever.
+  const chunks = keepalive ? allChunks.slice(0, 1) : allChunks
+  if (keepalive && allChunks.length > 1) {
+    markChunksDirty(allChunks.slice(1), true)
+  }
   for (const [index, chunk] of chunks.entries()) {
     try {
       mergeRemote(await pushRemoteProgress(chunk, { keepalive }))
@@ -277,7 +314,6 @@ export async function pushProgress({
     }
   }
 }
-
 
 export function initializeProgressSync() {
   const refresh = () => {
@@ -306,80 +342,96 @@ export function initializeProgressSync() {
 
 export const useProgressStore = create<ProgressState>()(
   persist(
-    immer((set, get) => ({
-      comics: {},
-      books: {},
-      remote: emptyProgressSnapshot(),
-      updateComicProgress: (comicId, progress) => {
-        const previous = get().comics[comicId]
+    immer((set, get) => {
+      const updateProgress = <C extends ProgressCollection>(
+        collection: C,
+        id: string,
+        progress: ProgressSnapshot[C][string],
+      ) => {
+        const state = get()
+        const previous = state[collection][id]
         if (samePosition(previous, progress)) return
-        set((state) => {
-          state.comics[comicId] = withNextLastRead(previous, progress)
+        const offered = state.remote[collection][id]
+        // Only override a pending remote offer when the user actively moves
+        // from an existing local position — never on initial open at line 0,
+        // which would wipe another device's progress before the user sees it.
+        const userNavigated =
+          previous !== undefined && previous.current !== progress.current
+        const next = withNextLastRead(
+          previous,
+          progress,
+          userNavigated ? (offered?.lastRead ?? 0) : 0,
+        )
+        set((draft) => {
+          draft[collection][id] = next
+          if (userNavigated) delete draft.remote[collection][id]
         })
-        markDirty('comics', comicId)
-      },
-      updateBookProgress: (bookId, progress) => {
-        const previous = get().books[bookId]
-        if (samePosition(previous, progress)) return
-        set((state) => {
-          state.books[bookId] = withNextLastRead(previous, progress)
-        })
-        markDirty('books', bookId)
-      },
+        markDirty(collection, id)
+      }
 
-      refresh: async () => {
-        if (!isApiConfigured()) return
-        if (refreshLoad) return refreshLoad
-        refreshLoad = (async () => {
-          try {
-            const snapshot = await fetchRemoteProgress()
-            mergeRemote(snapshot)
-            // Push local entries the Worker lacks or holds older.
-            const state = get()
-            for (const collection of PROGRESS_COLLECTIONS) {
-              for (const [id, entry] of Object.entries(state[collection])) {
-                const stored = snapshot[collection][id]
-                if (!stored || stored.lastRead < entry.lastRead) {
-                  markDirty(collection, id)
+      return {
+        comics: {},
+        books: {},
+        remote: emptyProgressSnapshot(),
+        updateComicProgress: (comicId, progress) =>
+          updateProgress('comics', comicId, progress),
+        updateBookProgress: (bookId, progress) =>
+          updateProgress('books', bookId, progress),
+
+        refresh: async () => {
+          if (!isApiConfigured()) return
+          if (refreshLoad) return refreshLoad
+          refreshLoad = (async () => {
+            try {
+              const snapshot = await fetchRemoteProgress()
+              mergeRemote(snapshot)
+              // Push local entries the Worker lacks or holds older.
+              const state = get()
+              for (const collection of PROGRESS_COLLECTIONS) {
+                for (const [id, entry] of Object.entries(state[collection])) {
+                  const stored = snapshot[collection][id]
+                  if (!stored || stored.lastRead < entry.lastRead) {
+                    markDirty(collection, id)
+                  }
                 }
               }
+            } catch (error) {
+              console.error('Failed to fetch progress:', error)
+            } finally {
+              refreshLoad = null
             }
-          } catch (error) {
-            console.error('Failed to fetch progress:', error)
-          } finally {
-            refreshLoad = null
-          }
-        })()
-        return refreshLoad
-      },
+          })()
+          return refreshLoad
+        },
 
-      acceptRemote: (collection, id) => {
-        const accepted = get().remote[collection][id]
-        if (!accepted) return
-        // Its lastRead becomes the floor for following writes.
-        set((state) => {
-          delete state.remote[collection][id]
-          state[collection][id] = accepted
-        })
-      },
+        acceptRemote: (collection, id) => {
+          const accepted = get().remote[collection][id]
+          if (!accepted) return
+          // Its lastRead becomes the floor for following writes.
+          set((state) => {
+            delete state.remote[collection][id]
+            state[collection][id] = accepted
+          })
+        },
 
-      dismissRemote: (collection, id) => {
-        const dismissed = get().remote[collection][id]
-        if (!dismissed) return
-        set((state) => {
-          delete state.remote[collection][id]
-          const local = state[collection][id]
-          // Stay newer than the dismissed position despite clock skew.
-          if (local) {
-            local.lastRead = Math.max(Date.now(), dismissed.lastRead + 1)
-          }
-        })
-        if (get()[collection][id]) markDirty(collection, id)
-      },
-    })),
+        dismissRemote: (collection, id) => {
+          const dismissed = get().remote[collection][id]
+          if (!dismissed) return
+          set((state) => {
+            delete state.remote[collection][id]
+            const local = state[collection][id]
+            // Stay newer than the dismissed position despite clock skew.
+            if (local) {
+              local.lastRead = Math.max(Date.now(), dismissed.lastRead + 1)
+            }
+          })
+          if (get()[collection][id]) markDirty(collection, id)
+        },
+      }
+    }),
     {
       name: 'megumi-progress',
-      storage: createDeferredStorage<ProgressSnapshot>(),
+      storage: createDeferredStorage(),
       partialize: (state): ProgressSnapshot => ({
         comics: state.comics,
         books: state.books,

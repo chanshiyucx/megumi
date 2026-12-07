@@ -11,7 +11,6 @@ export type ComicLibrarySortMode = 'created-asc' | 'created-desc' | 'title'
 export interface Library {
   id: string
   name: string
-  path: string
   type: LibraryType
   sortOrder: number
 }
@@ -59,7 +58,6 @@ export interface Comic {
 export interface Author {
   id: string
   name: string
-  path: string
   libraryId: string
   bookCount: number
 }
@@ -84,9 +82,6 @@ export interface Video {
   starred: boolean
   deleted: boolean
   durationMs: number
-  width: number
-  height: number
-  size: number
 }
 
 export interface Chapter {
@@ -116,7 +111,6 @@ export type LoadStatus = 'idle' | 'loading' | 'ready' | 'failed'
 export type ComicImageStatus = LoadStatus | 'empty'
 
 export interface ComicImage {
-  comicId: string
   status: ComicImageStatus
   images: Image[]
   error?: string
@@ -142,10 +136,6 @@ export interface ComicProgress {
   lastRead: number
 }
 
-export interface BookProgress {
-  current: number
-  total: number
-  percent: number
-  lastRead: number
+export interface BookProgress extends ComicProgress {
   currentChapterTitle?: string
 }

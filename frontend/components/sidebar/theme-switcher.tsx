@@ -38,6 +38,7 @@ export function ThemeSwitcher({ onRefresh }: ThemeSwitcherProps) {
             )}
             title={label}
             aria-label={label}
+            aria-pressed={isActive}
           >
             <Icon className="h-4 w-4" />
           </Button>

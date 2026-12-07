@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -24,12 +25,10 @@ const EMPTY_ARRAY: Image[] = []
 
 type StripRef = RefObject<ComicStripHandle | null>
 
-type ComicTagTargetPolicy = 'reader' | 'library-grid' | 'library-scroll'
+export type ComicTagTargetPolicy = 'reader' | 'library-grid' | 'library-scroll'
 
 type ComicReadingSurface =
-  | {
-      kind: 'reader'
-    }
+  | { kind: 'reader' }
   | {
       kind: 'library'
       readerVisible: boolean
@@ -44,23 +43,19 @@ interface UseComicReadingSessionOptions {
   onToggleToc?: () => void
 }
 
-function clampIndex(index: number, total: number) {
+export function clampIndex(index: number, total: number) {
   return Math.max(0, Math.min(total - 1, index))
 }
 
-function resolveTagTargetImage(
+export function resolveTagTargetImage(
   policy: ComicTagTargetPolicy,
-  images: Image[],
+  images: readonly Image[],
   previewIndex: number,
   hoveredIndex: number | null,
   currentIndex: number,
 ) {
-  if (previewIndex >= 0) {
-    return images[previewIndex]
-  }
-  if (policy === 'library-grid') {
-    return undefined
-  }
+  if (previewIndex >= 0) return images[previewIndex]
+  if (policy === 'library-grid') return undefined
   return images[hoveredIndex ?? currentIndex]
 }
 
@@ -102,7 +97,19 @@ export function useComicReadingSession({
       ? activeTab === comicId
       : !activeTab && surface.readerVisible
 
-  const [previewIndex, setPreviewIndex] = useState(-1)
+  // Key preview index by comicId and reset on comic change so A -> B -> A
+  // never reopens a stale preview.
+  const [previewState, setPreviewState] = useState({ comicId, index: -1 })
+  if (previewState.comicId !== comicId) {
+    setPreviewState({ comicId, index: -1 })
+  }
+  const previewIndex =
+    previewState.comicId === comicId ? previewState.index : -1
+  const setPreviewIndex = useCallback(
+    (index: number) => setPreviewState({ comicId, index }),
+    [comicId],
+  )
+
   const currentIndex = images.length
     ? clampIndex(savedIndex, images.length)
     : savedIndex
@@ -112,6 +119,10 @@ export function useComicReadingSession({
   useLayoutEffect(() => {
     currentIndexRef.current = currentIndex
   }, [currentIndex])
+
+  useEffect(() => {
+    hoveredIndexRef.current = null
+  }, [comicId])
 
   useEffect(() => {
     if (!stripVisible) return
@@ -174,25 +185,21 @@ export function useComicReadingSession({
     dismissRemote('comics', comicId)
   }
 
-  const setHoveredIndex = (index: number | null) => {
+  // Stable identity preserves memo(StripPage) across page transitions.
+  const setHoveredIndex = useCallback((index: number | null) => {
     hoveredIndexRef.current = index
-  }
+  }, [])
 
-  const getTagTargetImage = () =>
-    resolveTagTargetImage(
+  const updateTargetImageTags = (tagsFor: (image: Image) => FileTags) => {
+    if (!comic) return
+    const targetImage = resolveTagTargetImage(
       tagTargetPolicy,
       images,
       previewIndex,
       hoveredIndexRef.current,
       currentIndex,
     )
-
-  const updateTargetImageTags = (tagsFor: (image: Image) => FileTags) => {
-    if (!comic) return
-
-    const targetImage = getTagTargetImage()
     if (!targetImage) return
-
     void updateComicImageTags(comic.id, targetImage.path, tagsFor(targetImage))
   }
 
@@ -237,40 +244,17 @@ export function useComicReadingSession({
   }
 
   useShortcuts((e) => {
-    if (!comic) return
-
-    if (surface.kind === 'reader') {
-      if (activeTab !== comic.id) return
-
-      switch (e.code) {
-        case SHORTCUTS.toggleToc:
-          onToggleToc?.()
-          break
-        case SHORTCUTS.toggleItemDeleted:
-          toggleComicDeleted()
-          break
-        case SHORTCUTS.toggleItemStarred:
-          toggleComicStarred()
-          break
-        case SHORTCUTS.toggleImageStarred:
-          toggleTargetImageStarred()
-          break
-        case SHORTCUTS.prevImage:
-        case SHORTCUTS.nextImage:
-          stepStrip(e)
-          break
-      }
-      return
-    }
-
-    if (!previewActive) return
+    if (!comic || !previewActive) return
 
     switch (e.code) {
+      case SHORTCUTS.toggleToc:
+        if (surface.kind === 'reader') onToggleToc?.()
+        break
       case SHORTCUTS.continueReading:
-        continueReading()
+        if (surface.kind === 'library') continueReading()
         break
       case SHORTCUTS.toggleViewMode:
-        surface.onToggleViewMode()
+        if (surface.kind === 'library') surface.onToggleViewMode()
         break
       case SHORTCUTS.toggleItemDeleted:
         toggleComicDeleted()

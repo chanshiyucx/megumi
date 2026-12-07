@@ -1,9 +1,8 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { VirtuosoGrid } from 'react-virtuoso'
-import { useShallow } from 'zustand/react/shallow'
 import { COVER_GRID_CLASS } from '@/components/media-card/grid-item'
 import { usePanelNav } from '@/hooks/use-panel-nav'
-import { selectOrderedVideosForLibrary } from '@/lib/library-queries'
+import { selectOrderedByTag } from '@/lib/library-queries'
 import { cn, LIST_COLUMN_CLASS } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
 import { useUIStore } from '@/store/ui'
@@ -22,10 +21,13 @@ export function VideoLibrary({ selectedLibrary }: VideoLibraryProps) {
   const videoId = useUIStore(
     (state) => state.navStatus[selectedLibrary.id]?.videoId ?? '',
   )
-  const videos = useLibraryStore(
-    useShallow((state) =>
-      selectOrderedVideosForLibrary(state, selectedLibrary.id),
-    ),
+  const videoIds = useLibraryStore(
+    (state) => state.libraryVideos[selectedLibrary.id],
+  )
+  const videosById = useLibraryStore((state) => state.videos)
+  const videos = useMemo(
+    () => selectOrderedByTag(videoIds, videosById),
+    [videoIds, videosById],
   )
   const updateVideoTags = useLibraryStore((state) => state.updateVideoTags)
 

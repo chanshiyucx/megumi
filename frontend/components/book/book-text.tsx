@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useEffectEvent,
   useImperativeHandle,
@@ -17,8 +18,9 @@ import { ParagraphFavoriteButton } from './paragraph-favorite-button'
 // Rail offset for overlay scrollbars (macOS, iOS), clear of the lines' pr-6.
 const OVERLAY_SCROLLBAR_RAIL_OFFSET_PX = 8
 const MARKER_LABEL_LENGTH = 40
-// Slack for fractional scroll offsets when checking the end of the text.
-const END_SLOP_PX = 2
+// Slack for fractional scroll offsets when checking the end of the text or
+// matching a programmatic jump's scrollTop under subpixel DPR/zoom.
+const SCROLL_SLOP_PX = 2
 const EMPTY_MARKERS: FavoriteMarker[] = []
 
 function topVisibleLine(scroller: HTMLElement, text: HTMLElement) {
@@ -28,7 +30,7 @@ function topVisibleLine(scroller: HTMLElement, text: HTMLElement) {
   // reads 100% (its top line would stay a screen short).
   if (
     top > 0 &&
-    top + scroller.clientHeight >= scroller.scrollHeight - END_SLOP_PX
+    top + scroller.clientHeight >= scroller.scrollHeight - SCROLL_SLOP_PX
   ) {
     return items.length ? items.length - 1 : null
   }
@@ -36,7 +38,7 @@ function topVisibleLine(scroller: HTMLElement, text: HTMLElement) {
   let high = items.length - 1
   let result: number | null = null
   while (low <= high) {
-    const mid = Math.floor((low + high) / 2)
+    const mid = (low + high) >>> 1
     const item = items[mid] as HTMLElement
     if (item.offsetTop + item.offsetHeight > top) {
       result = mid
@@ -55,7 +57,7 @@ function excerpt(line: string) {
     : text
 }
 
-interface MarkerSpec {
+export interface MarkerSpec {
   key: string
   kind: 'chapter' | 'paragraph'
   startLine: number
@@ -63,9 +65,9 @@ interface MarkerSpec {
   label: string
 }
 
-function buildMarkerSpecs(
+export function buildMarkerSpecs(
   lines: readonly string[],
-  favoriteChapters: Chapter[],
+  favoriteChapters: readonly Chapter[],
   starredLines: ReadonlySet<number>,
 ): MarkerSpec[] {
   if (!favoriteChapters.length && !starredLines.size) return []
@@ -83,7 +85,7 @@ function buildMarkerSpecs(
   // One bar per run of consecutive favorited paragraphs, from the first
   // one's top to the last one's bottom.
   const sorted = [...starredLines].sort((a, b) => a - b)
-  for (let i = 0; i < sorted.length; ) {
+  for (let i = 0; i < sorted.length;) {
     const start = sorted[i]
     let end = start
     while (sorted[i + 1] === end + 1) {
@@ -120,8 +122,9 @@ function measureFavoriteMarkers(
   const markers: FavoriteMarker[] = []
   for (const spec of specs) {
     const startEl = items[spec.startLine] as HTMLElement | undefined
+    if (!startEl) continue
     const endEl = items[spec.endLine] as HTMLElement | undefined
-    const top = startEl ? (startEl.offsetTop / total) * 100 : 0
+    const top = (startEl.offsetTop / total) * 100
     const bottom =
       spec.kind === 'chapter'
         ? top
@@ -140,7 +143,10 @@ function measureFavoriteMarkers(
   return markers
 }
 
-function sameMarkers(a: readonly FavoriteMarker[], b: readonly FavoriteMarker[]) {
+export function sameMarkers(
+  a: readonly FavoriteMarker[],
+  b: readonly FavoriteMarker[],
+) {
   if (a === b) return true
   if (a.length !== b.length) return false
   for (let i = 0; i < a.length; i += 1) {
@@ -160,11 +166,40 @@ function sameMarkers(a: readonly FavoriteMarker[], b: readonly FavoriteMarker[])
   return true
 }
 
+/** Memoized so 1% scroll progress updates in BookReader skip O(N) line diffing. */
+const BookLineList = memo(function BookLineList({
+  textRef,
+  lines,
+  imageBaseUrl,
+  starredLines,
+}: {
+  textRef: RefObject<HTMLDivElement | null>
+  lines: readonly string[]
+  imageBaseUrl: string | null
+  starredLines: ReadonlySet<number>
+}) {
+  return (
+    <div ref={textRef} className="py-16">
+      {lines.map((line, index) => (
+        <BookLine
+          key={index}
+          imageBaseUrl={imageBaseUrl}
+          line={line}
+          index={index}
+          starred={starredLines.has(index)}
+          starredBefore={starredLines.has(index - 1)}
+          starredAfter={starredLines.has(index + 1)}
+        />
+      ))}
+    </div>
+  )
+})
+
 interface BookFavoriteRailProps {
   scrollerRef: RefObject<HTMLDivElement | null>
   textRef: RefObject<HTMLDivElement | null>
   lines: readonly string[]
-  favoriteChapters: Chapter[]
+  favoriteChapters: readonly Chapter[]
   starredLines: ReadonlySet<number>
   onJump: (lineIndex: number) => void
 }
@@ -200,12 +235,21 @@ function BookFavoriteRail({
     // Sit just left of a classic scrollbar; overlay scrollbars take no width.
     const scroller = scrollerRef.current
     if (!scroller) return
-    const scrollbarWidth = scroller.offsetWidth - scroller.clientWidth
-    setRailRight(
-      scrollbarWidth > 0
-        ? scrollbarWidth + 1
-        : OVERLAY_SCROLLBAR_RAIL_OFFSET_PX,
-    )
+    const updateRight = () => {
+      if (!scroller.clientWidth) return
+      const scrollbarWidth = scroller.offsetWidth - scroller.clientWidth
+      setRailRight(
+        scrollbarWidth > 0
+          ? scrollbarWidth + 1
+          : OVERLAY_SCROLLBAR_RAIL_OFFSET_PX,
+      )
+    }
+    updateRight()
+    const observer = new ResizeObserver(updateRight)
+    observer.observe(scroller)
+    return () => {
+      observer.disconnect()
+    }
   }, [scrollerRef])
 
   useLayoutEffect(() => {
@@ -280,7 +324,7 @@ interface BookTextProps {
   onTopLineChange: (lineIndex: number) => void
   starredLines: ReadonlySet<number>
   onToggleLines: (lineIndices: number[]) => void
-  favoriteChapters: Chapter[]
+  favoriteChapters: readonly Chapter[]
   onJump: (lineIndex: number) => void
 }
 
@@ -313,13 +357,18 @@ export function BookText({
     scroller.scrollTop = line.offsetTop
     jumpRef.current = { line: lineIndex, top: scroller.scrollTop }
   }
-  useImperativeHandle(ref, () => ({ scrollToLine }))
+  useImperativeHandle(ref, () => ({ scrollToLine }), [])
 
   const reportTopLine = useEffectEvent(() => {
     const scroller = scrollerRef.current
     const text = textRef.current
     if (!scroller || !text) return
-    if (scroller.scrollTop === jumpRef.current?.top) return
+    if (
+      jumpRef.current &&
+      Math.abs(scroller.scrollTop - jumpRef.current.top) <= SCROLL_SLOP_PX
+    ) {
+      return
+    }
     jumpRef.current = null
     const lineIndex = topVisibleLine(scroller, text)
     if (lineIndex !== null) onTopLineChange(lineIndex)
@@ -348,6 +397,9 @@ export function BookText({
     const scroller = scrollerRef.current
     const text = textRef.current
     if (!scroller || !text) return
+    if (jumpRef.current && jumpRef.current.line >= lines.length) {
+      jumpRef.current = null
+    }
     const restoreJump = () => {
       if (!scroller.scrollHeight || !scroller.clientHeight) return
       if (jumpRef.current) scrollToLine(jumpRef.current.line)
@@ -368,19 +420,12 @@ export function BookText({
         ref={scrollerRef}
         className="scrollbar-visible relative h-full overflow-y-auto"
       >
-        <div ref={textRef} className="py-16">
-          {lines.map((line, index) => (
-            <BookLine
-              key={index}
-              imageBaseUrl={imageBaseUrl}
-              line={line}
-              index={index}
-              starred={starredLines.has(index)}
-              starredBefore={starredLines.has(index - 1)}
-              starredAfter={starredLines.has(index + 1)}
-            />
-          ))}
-        </div>
+        <BookLineList
+          textRef={textRef}
+          lines={lines}
+          imageBaseUrl={imageBaseUrl}
+          starredLines={starredLines}
+        />
       </div>
       <BookFavoriteRail
         scrollerRef={scrollerRef}

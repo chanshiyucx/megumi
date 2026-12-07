@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: 'Static reader for Megumi manifests',
     start_url: '/',
     display: 'standalone',
-    background_color: '#111316',
-    theme_color: '#111316',
+    background_color: '#232136',
+    theme_color: '#232136',
     icons: [
       {
         src: '/web-app-manifest-192x192.png',

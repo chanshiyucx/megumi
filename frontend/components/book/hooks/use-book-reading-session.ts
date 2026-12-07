@@ -6,7 +6,7 @@ import {
   useState,
 } from 'react'
 import { useShortcuts } from '@/hooks/use-shortcuts'
-import { createBookProgress } from '@/lib/progress'
+import { createBookProgress, findChapterAt } from '@/lib/progress'
 import { SHORTCUTS } from '@/lib/shortcuts'
 import { useLibraryStore } from '@/store/library'
 import { useProgressStore, watchProgress } from '@/store/progress'
@@ -60,7 +60,6 @@ export function useBookReadingSession({
   )
   const activeTab = useTabsStore((s) => s.activeTab)
   const addTab = useTabsStore((s) => s.addTab)
-  const setActiveTab = useTabsStore((s) => s.setActiveTab)
 
   const path = book?.path
   const content = bookData?.bookId === bookId ? bookData.content : null
@@ -72,10 +71,9 @@ export function useBookReadingSession({
 
   const updateBookProgress = useProgressStore((s) => s.updateBookProgress)
   // Subscribe to the chapter only; the line changes on every scroll.
-  const currentChapter = useProgressStore((s) => {
-    const line = s.books[bookId]?.current ?? 0
-    return chapters?.findLast((chapter) => chapter.lineIndex <= line)
-  })
+  const currentChapter = useProgressStore((s) =>
+    findChapterAt(chapters, s.books[bookId]?.current ?? 0),
+  )
   const percent = useProgressStore((s) =>
     Math.round(s.books[bookId]?.percent ?? 0),
   )
@@ -110,32 +108,36 @@ export function useBookReadingSession({
   }
   const jumpToFn = useEffectEvent(jumpTo)
 
-  const paragraphFavorites = useParagraphFavorites(book, content)
+  const paragraphFavorites = useParagraphFavorites(book, content, chapters)
   const resolveJump = useEffectEvent((request: JumpRequest) => {
     if (!request.paragraphId) return request.index
     return paragraphFavorites.lineOf(request.paragraphId)
   })
 
-  useEffect(() => {
-    if (!jumpRequest || jumpRequest.id !== bookId) return
+  useLayoutEffect(() => {
+    if (!showsPosition || !content?.lines.length) return
+
     if (
-      handledJumpRef.current === jumpRequest.seq ||
-      !lines.length ||
-      !showsPosition
-    )
-      return
-    // Wait for favorites to match; drop the jump if the paragraph is gone.
-    if (jumpRequest.paragraphId && !paragraphFavorites.ready) return
-    handledJumpRef.current = jumpRequest.seq
-    const index = resolveJump(jumpRequest)
-    if (index !== undefined) jumpToFn(index)
-  }, [
-    bookId,
-    lines.length,
-    jumpRequest,
-    paragraphFavorites.ready,
-    showsPosition,
-  ])
+      jumpRequest &&
+      jumpRequest.id === bookId &&
+      handledJumpRef.current !== jumpRequest.seq
+    ) {
+      // Wait for favorites to match before resolving a paragraph jump.
+      if (jumpRequest.paragraphId && !paragraphFavorites.ready) return
+      handledJumpRef.current = jumpRequest.seq
+      const index = resolveJump(jumpRequest)
+      if (index !== undefined) {
+        jumpToFn(index)
+        return
+      }
+      // Paragraph no longer exists: fall through to restore saved position
+      // so the reader never strands at line 0.
+    }
+
+    const shown = shownRef.current
+    const saved = useProgressStore.getState().books[bookId]?.current ?? 0
+    if (shown?.content !== content || shown.line !== saved) jumpToFn()
+  }, [bookId, content, jumpRequest, paragraphFavorites.ready, showsPosition])
 
   useEffect(() => {
     if (!path) return
@@ -151,7 +153,7 @@ export function useBookReadingSession({
     const load = async () => {
       setLoadState({ path, status: 'loading', percent: 0 })
       try {
-        const [data, chapters] = await Promise.all([
+        const [data, loadedChapters] = await Promise.all([
           parseBook(path, {
             force,
             onProgress: (percent) => {
@@ -161,7 +163,10 @@ export function useBookReadingSession({
           getBookChapters(bookId, { force }),
         ])
         if (cancelled) return
-        setBookData({ bookId, content: { lines: data.lines, chapters } })
+        setBookData({
+          bookId,
+          content: { lines: data.lines, chapters: loadedChapters },
+        })
         setLoadState({ path, status: 'ready', percent: 100 })
       } catch (error) {
         if (cancelled) return
@@ -179,15 +184,6 @@ export function useBookReadingSession({
     if (!showsPosition) return
     return watchProgress('books', bookId)
   }, [bookId, showsPosition])
-
-  // A freshly loaded text opens at the saved line. One coming back into view
-  // stays put unless the position changed elsewhere meanwhile.
-  useLayoutEffect(() => {
-    if (!showsPosition || !content?.lines.length) return
-    const shown = shownRef.current
-    const saved = useProgressStore.getState().books[bookId]?.current ?? 0
-    if (shown?.content !== content || shown.line !== saved) jumpToFn()
-  }, [bookId, content, showsPosition])
 
   const trackTopLine = (lineIndex: number) => {
     if (!book || !content?.lines.length || !showsPosition) return
@@ -216,7 +212,7 @@ export function useBookReadingSession({
   }
 
   const toggleToc = () => {
-    if (!content?.chapters.length) return
+    if (!chapters?.length) return
     setTocCollapsed((prev) => !prev)
   }
 
@@ -227,7 +223,6 @@ export function useBookReadingSession({
       id: book.id,
       title: book.title,
     })
-    setActiveTab(book.id)
   }
 
   const toggleBookDeleted = () => {

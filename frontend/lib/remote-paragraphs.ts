@@ -1,4 +1,9 @@
-import { apiReadOptional, apiWrite, createWriteQueue } from '@/lib/api'
+import {
+  apiReadOptional,
+  apiWrite,
+  createWriteQueue,
+  isPlainObject,
+} from '@/lib/api'
 import type { ParagraphAnchor } from '@/lib/paragraph-anchor'
 
 export interface ParagraphFavorite extends ParagraphAnchor {
@@ -14,43 +19,47 @@ export type RemoteParagraphMutation =
 
 const writes = createWriteQueue()
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0
+}
+
+function isNonNegativeInt(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+}
+
 function normalizeParagraph(value: unknown): ParagraphFavorite | null {
-  if (!value || typeof value !== 'object') return null
-  const source = value as Partial<ParagraphFavorite>
+  if (!isPlainObject(value)) return null
   if (
-    typeof source.id !== 'string' ||
-    typeof source.bookTitle !== 'string' ||
-    typeof source.text !== 'string' ||
-    typeof source.createdAt !== 'string' ||
-    typeof source.lineIndex !== 'number' ||
-    typeof source.lineCount !== 'number'
+    !isNonEmptyString(value.id) ||
+    !isNonEmptyString(value.bookTitle) ||
+    !isNonEmptyString(value.text) ||
+    !isNonEmptyString(value.createdAt) ||
+    !isNonNegativeInt(value.lineIndex) ||
+    !isNonNegativeInt(value.lineCount)
   ) {
     return null
   }
 
   const paragraph: ParagraphFavorite = {
-    id: source.id,
-    bookTitle: source.bookTitle,
-    text: source.text,
-    lineIndex: source.lineIndex,
-    lineCount: source.lineCount,
-    createdAt: source.createdAt,
+    id: value.id,
+    bookTitle: value.bookTitle,
+    text: value.text,
+    lineIndex: value.lineIndex,
+    lineCount: value.lineCount,
+    createdAt: value.createdAt,
   }
-  if (typeof source.prev === 'string') paragraph.prev = source.prev
-  if (typeof source.next === 'string') paragraph.next = source.next
-  if (typeof source.chapterTitle === 'string') {
-    paragraph.chapterTitle = source.chapterTitle
+  if (isNonEmptyString(value.prev)) paragraph.prev = value.prev
+  if (isNonEmptyString(value.next)) paragraph.next = value.next
+  if (isNonEmptyString(value.chapterTitle)) {
+    paragraph.chapterTitle = value.chapterTitle
   }
   return paragraph
 }
 
-function normalizeRemoteParagraphs(value: unknown) {
+export function normalizeRemoteParagraphs(value: unknown) {
   const paragraphs: Record<string, ParagraphFavorite> = {}
-  const source =
-    value && typeof value === 'object'
-      ? (value as { paragraphs?: unknown }).paragraphs
-      : undefined
-  if (source && typeof source === 'object') {
+  const source = isPlainObject(value) ? value.paragraphs : undefined
+  if (isPlainObject(source)) {
     for (const entry of Object.values(source)) {
       const paragraph = normalizeParagraph(entry)
       if (paragraph) paragraphs[paragraph.id] = paragraph
@@ -62,11 +71,9 @@ function normalizeRemoteParagraphs(value: unknown) {
 export function queueRemoteParagraphMutations(
   mutations: RemoteParagraphMutation[],
 ) {
-  return writes.run(async () =>
-    normalizeRemoteParagraphs(
-      await apiWrite('/paragraphs', 'PATCH', mutations),
-    ),
-  )
+  return writes.run(async () => {
+    await apiWrite('/paragraphs', 'PATCH', mutations)
+  })
 }
 
 export async function fetchRemoteParagraphs() {

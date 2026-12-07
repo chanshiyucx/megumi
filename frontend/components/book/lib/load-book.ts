@@ -12,12 +12,25 @@ interface BookLoad {
 
 const bookLoads = new Map<string, BookLoad>()
 
-function parseBookText(text: string): BookContent {
+/** Single-pass line splitter: strips BOM, drops blank lines, keeps indentation. */
+export function parseBookText(text: string): BookContent {
   const lines: string[] = []
+  let start = text.charCodeAt(0) === 0xfeff ? 1 : 0
+  const length = text.length
 
-  for (const sourceLine of text.replace(/^﻿/, '').split(/\r?\n/)) {
-    if (!sourceLine.trim()) continue
-    lines.push(sourceLine)
+  while (start <= length) {
+    const nl = text.indexOf('\n', start)
+    const lineEnd = nl === -1 ? length : nl
+    const trimmedEnd =
+      lineEnd > start && text.charCodeAt(lineEnd - 1) === 13
+        ? lineEnd - 1
+        : lineEnd
+    if (trimmedEnd > start) {
+      const line = text.slice(start, trimmedEnd)
+      if (line.trim()) lines.push(line)
+    }
+    if (nl === -1) break
+    start = nl + 1
   }
 
   return { lines, chapters: [] }

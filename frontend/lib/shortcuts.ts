@@ -27,13 +27,32 @@ export const SHORTCUTS = {
   toggleMuted: 'KeyM',
 } as const
 
-export function shouldIgnoreShortcut(event: KeyboardEvent) {
+export function isButtonLikeTarget(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    Boolean(target.closest('button, a[href], [role="button"]'))
+  )
+}
+
+export function shouldIgnoreShortcut(
+  event: KeyboardEvent,
+  { allowInDialog = false }: { allowInDialog?: boolean } = {},
+) {
   if (
     event.defaultPrevented ||
     event.isComposing ||
     event.metaKey ||
     event.ctrlKey ||
-    event.altKey
+    event.altKey ||
+    event.shiftKey
+  ) {
+    return true
+  }
+
+  if (
+    !allowInDialog &&
+    typeof document !== 'undefined' &&
+    document.querySelector('dialog[open]')
   ) {
     return true
   }
@@ -41,7 +60,7 @@ export function shouldIgnoreShortcut(event: KeyboardEvent) {
   const target = event.target
   if (!(target instanceof Element)) return false
   return Boolean(
-    target.closest('input, textarea, select, dialog[open]') ||
+    target.closest('input, textarea, select') ||
     (target instanceof HTMLElement && target.isContentEditable),
   )
 }

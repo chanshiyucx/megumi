@@ -1,10 +1,13 @@
-import { apiRequest, apiWrite, createWriteQueue } from '@/lib/api'
+import {
+  apiReadOptional,
+  apiWrite,
+  createWriteQueue,
+  isPlainObject,
+} from '@/lib/api'
 
 export interface RemoteTabs {
-  version: 1
   tabIds: string[]
   initialized: boolean
-  updatedAt?: string
 }
 
 export type RemoteTabMutation =
@@ -14,21 +17,19 @@ export type RemoteTabMutation =
   | { operation: 'initialize'; tabIds: string[] }
 
 const EMPTY_REMOTE_TABS: RemoteTabs = {
-  version: 1,
   tabIds: [],
   initialized: false,
 }
 
 const writes = createWriteQueue()
 
-function normalizeRemoteTabs(value: unknown): RemoteTabs {
-  if (!value || typeof value !== 'object') return EMPTY_REMOTE_TABS
-  const source = value as Partial<RemoteTabs>
+export function normalizeRemoteTabs(value: unknown): RemoteTabs {
+  if (!isPlainObject(value)) return EMPTY_REMOTE_TABS
   const seen = new Set<string>()
   const tabIds: string[] = []
 
-  if (Array.isArray(source.tabIds)) {
-    for (const valueId of source.tabIds) {
+  if (Array.isArray(value.tabIds)) {
+    for (const valueId of value.tabIds) {
       if (typeof valueId !== 'string') continue
       const tabId = valueId.trim()
       if (!tabId || seen.has(tabId)) continue
@@ -38,11 +39,8 @@ function normalizeRemoteTabs(value: unknown): RemoteTabs {
   }
 
   return {
-    version: 1,
     tabIds,
-    initialized: source.initialized === true,
-    updatedAt:
-      typeof source.updatedAt === 'string' ? source.updatedAt : undefined,
+    initialized: value.initialized === true,
   }
 }
 
@@ -50,12 +48,13 @@ function normalizeRemoteTabs(value: unknown): RemoteTabs {
 export function queueRemoteTabMutation(
   mutation: RemoteTabMutation | RemoteTabMutation[],
 ) {
-  return writes.run(async () =>
-    normalizeRemoteTabs(await apiWrite('/tabs', 'PATCH', mutation)),
-  )
+  return writes.run(async () => {
+    await apiWrite('/tabs', 'PATCH', mutation)
+  })
 }
 
-export async function fetchRemoteTabs(): Promise<RemoteTabs> {
+export async function fetchRemoteTabs(): Promise<RemoteTabs | null> {
   await writes.idle()
-  return normalizeRemoteTabs(await apiRequest('/tabs', { cache: 'no-cache' }))
+  const raw = await apiReadOptional('/tabs')
+  return raw === null ? null : normalizeRemoteTabs(raw)
 }

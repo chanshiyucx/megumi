@@ -145,17 +145,21 @@ export function TabNav() {
         if (!e.repeat) toggleImmersive()
         break
       case SHORTCUTS.closeTab:
-        removeTab(activeTab)
+        if (!e.repeat && activeTab) removeTab(activeTab)
         break
       case SHORTCUTS.toggleSidebar:
-        toggleSidebar()
+        if (!e.repeat) toggleSidebar()
         break
       case SHORTCUTS.toggleMiddlePanel:
-        toggleMiddle()
+        if (!e.repeat) toggleMiddle()
         break
       case SHORTCUTS.prevTab:
       case SHORTCUTS.nextTab:
-        navigateTab(e.code === SHORTCUTS.prevTab ? -1 : 1)
+        if (document.fullscreenElement) break
+        if (tabs.length) {
+          e.preventDefault()
+          navigateTab(e.code === SHORTCUTS.prevTab ? -1 : 1)
+        }
         break
     }
   })

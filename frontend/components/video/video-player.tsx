@@ -2,7 +2,7 @@ import { Expand, Minimize, Pause, Play, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { useShortcuts } from '@/hooks/use-shortcuts'
-import { SHORTCUTS } from '@/lib/shortcuts'
+import { isButtonLikeTarget, SHORTCUTS } from '@/lib/shortcuts'
 import { useLibraryStore } from '@/store/library'
 import { formatClock } from './lib/format-clock'
 
@@ -13,13 +13,6 @@ type WebkitFullscreenVideo = HTMLVideoElement & {
   webkitEnterFullscreen?: () => void
   webkitExitFullscreen?: () => void
   webkitDisplayingFullscreen?: boolean
-}
-
-function isButtonLikeTarget(target: EventTarget | null) {
-  return (
-    target instanceof Element &&
-    Boolean(target.closest('button, a[href], [role="button"]'))
-  )
 }
 
 function tryWebkitFullscreen(media: WebkitFullscreenVideo | null) {
@@ -56,15 +49,27 @@ export function VideoPlayer({
   const [currentTime, setCurrentTime] = useState(0)
   const [duration, setDuration] = useState((video?.durationMs ?? 0) / 1000)
 
+  const resolvedVideoId = video?.id
+
   useEffect(() => {
+    const media = mediaRef.current
     const syncFullscreen = () => {
-      setIsFullscreen(document.fullscreenElement === containerRef.current)
+      const webkitFs = Boolean(
+        (media as WebkitFullscreenVideo | null)?.webkitDisplayingFullscreen,
+      )
+      setIsFullscreen(
+        document.fullscreenElement === containerRef.current || webkitFs,
+      )
     }
     document.addEventListener('fullscreenchange', syncFullscreen)
+    media?.addEventListener('webkitbeginfullscreen', syncFullscreen)
+    media?.addEventListener('webkitendfullscreen', syncFullscreen)
     return () => {
       document.removeEventListener('fullscreenchange', syncFullscreen)
+      media?.removeEventListener('webkitbeginfullscreen', syncFullscreen)
+      media?.removeEventListener('webkitendfullscreen', syncFullscreen)
     }
-  }, [])
+  }, [resolvedVideoId])
 
   useEffect(() => {
     const media = mediaRef.current
@@ -87,7 +92,7 @@ export function VideoPlayer({
     media.currentTime = 0
     setCurrentTime(0)
     void media.play().catch(() => {})
-  }, [active, playRequest, videoId])
+  }, [active, playRequest, resolvedVideoId])
 
   const togglePlayback = () => {
     const media = mediaRef.current
@@ -117,6 +122,10 @@ export function VideoPlayer({
     const media = mediaRef.current as WebkitFullscreenVideo | null
     if (document.fullscreenElement) {
       void document.exitFullscreen().catch(() => {})
+      return
+    }
+    if (media?.webkitDisplayingFullscreen) {
+      tryWebkitFullscreen(media)
       return
     }
     if (container?.requestFullscreen) {

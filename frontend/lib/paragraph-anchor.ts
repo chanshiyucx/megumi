@@ -1,11 +1,13 @@
+import { findChapterAt } from '@/lib/progress'
+
 /**
  * Paragraph anchors: re-find a favorited paragraph after the book text changes.
  * An anchor stores normalized text plus context; the line index is a hint.
  *
  * Matching tries, in order:
  * 1. exact normalized text, disambiguated by context, chapter and position;
- * 2. fuzzy match within the chapter (or a window around the old position):
- *    containment (split / merged) or bigram similarity (small edits).
+ * 2. fuzzy match within the chapter (falling back to a window around the old
+ *    position): containment (split / merged) or bigram similarity (small edits).
  */
 
 export interface ParagraphAnchor {
@@ -19,7 +21,7 @@ export interface ParagraphAnchor {
   lineCount: number
 }
 
-export interface ParagraphChapter {
+interface ParagraphChapter {
   title: string
   lineIndex: number
 }
@@ -27,7 +29,7 @@ export interface ParagraphChapter {
 export interface BookParagraphIndex {
   normalized: string[]
   byText: Map<string, number[]>
-  chapters: ParagraphChapter[]
+  chapters: readonly ParagraphChapter[]
 }
 
 export interface ParagraphMatch {
@@ -43,48 +45,55 @@ const MIN_SIMILARITY = 0.75
 // Fuzzy search window around the expected position when the chapter is gone.
 const MIN_FUZZY_WINDOW = 300
 const FUZZY_WINDOW_RATIO = 0.05
+const CODE_POINT_SPACE = 0x110000
 
 /** Whitespace-insensitive, width-insensitive form used for all comparisons. */
 export function normalizeParagraph(line: string) {
   return line.normalize('NFKC').replace(/\s+/g, ' ').trim()
 }
 
-function contextOf(normalized: string[], index: number) {
-  const value = normalized[index]
-  return value ? value.slice(0, CONTEXT_LENGTH) : undefined
-}
-
-function chapterAt(chapters: ParagraphChapter[], lineIndex: number) {
-  return chapters.findLast((chapter) => chapter.lineIndex <= lineIndex)
+function contextOf(normalized: string[], index: number, step: -1 | 1) {
+  for (let i = index; i >= 0 && i < normalized.length; i += step) {
+    const value = normalized[i]
+    if (value) return value.slice(0, CONTEXT_LENGTH)
+  }
+  return undefined
 }
 
 export function indexBook(
   lines: readonly string[],
-  chapters: ParagraphChapter[],
+  chapters: readonly ParagraphChapter[],
 ): BookParagraphIndex {
   const normalized = lines.map(normalizeParagraph)
   const byText = new Map<string, number[]>()
-  normalized.forEach((text, index) => {
-    if (!text) return
+  for (let index = 0; index < normalized.length; index += 1) {
+    const text = normalized[index]
+    if (!text) continue
     const indices = byText.get(text)
     if (indices) indices.push(index)
     else byText.set(text, [index])
-  })
-  return { normalized, byText, chapters }
+  }
+  const sortedChapters = chapters.every(
+    (c, i) => i === 0 || chapters[i - 1].lineIndex <= c.lineIndex,
+  )
+    ? chapters
+    : chapters.toSorted((a, b) => a.lineIndex - b.lineIndex)
+  return { normalized, byText, chapters: sortedChapters }
 }
 
 export function createAnchor(
   book: BookParagraphIndex,
   lineIndex: number,
 ): ParagraphAnchor {
+  const text = book.normalized[lineIndex] ?? ''
   const anchor: ParagraphAnchor = {
-    text: book.normalized[lineIndex],
+    text,
     lineIndex,
     lineCount: book.normalized.length,
   }
-  const prev = contextOf(book.normalized, lineIndex - 1)
-  const next = contextOf(book.normalized, lineIndex + 1)
-  const chapterTitle = chapterAt(book.chapters, lineIndex)?.title
+  const prev = contextOf(book.normalized, lineIndex - 1, -1)
+  const next = contextOf(book.normalized, lineIndex + 1, 1)
+  const chapterTitle = findChapterAt(book.chapters, lineIndex)?.title
   if (prev) anchor.prev = prev
   if (next) anchor.next = next
   if (chapterTitle) anchor.chapterTitle = chapterTitle
@@ -103,15 +112,18 @@ function contextScore(
   index: number,
 ) {
   let score = 0
-  if (anchor.prev && contextOf(book.normalized, index - 1) === anchor.prev) {
+  if (
+    anchor.prev &&
+    contextOf(book.normalized, index - 1, -1) === anchor.prev
+  ) {
     score += 2
   }
-  if (anchor.next && contextOf(book.normalized, index + 1) === anchor.next) {
+  if (anchor.next && contextOf(book.normalized, index + 1, 1) === anchor.next) {
     score += 2
   }
   if (
     anchor.chapterTitle &&
-    chapterAt(book.chapters, index)?.title === anchor.chapterTitle
+    findChapterAt(book.chapters, index)?.title === anchor.chapterTitle
   ) {
     score += 1
   }
@@ -137,66 +149,114 @@ function pickBest(
   return best
 }
 
-function bigrams(text: string) {
-  const counts = new Map<string, number>()
-  for (let i = 0; i < text.length - 1; i += 1) {
-    const gram = text.slice(i, i + 2)
-    counts.set(gram, (counts.get(gram) ?? 0) + 1)
+function codePointBigrams(text: string): {
+  counts: Map<number, number>
+  size: number
+} {
+  const counts = new Map<number, number>()
+  let prev = -1
+  let size = 0
+  for (let i = 0; i < text.length;) {
+    const cp = text.codePointAt(i)!
+    i += cp > 0xffff ? 2 : 1
+    if (prev !== -1) {
+      const gram = prev * CODE_POINT_SPACE + cp
+      counts.set(gram, (counts.get(gram) ?? 0) + 1)
+      size += 1
+    }
+    prev = cp
   }
-  return counts
+  return { counts, size }
 }
 
-// Sørensen–Dice coefficient over character bigrams (0..1).
-function similarity(a: Map<string, number>, aSize: number, text: string) {
-  const b = bigrams(text)
-  const bSize = Math.max(0, text.length - 1)
-  if (!aSize || !bSize) return 0
+// Sørensen–Dice coefficient over code-point bigrams (0..1), reusing a scratch Map.
+function similarity(
+  aCounts: Map<number, number>,
+  aSize: number,
+  text: string,
+  scratch: Map<number, number>,
+) {
+  scratch.clear()
+  let prev = -1
+  let bSize = 0
   let overlap = 0
-  for (const [gram, count] of b) overlap += Math.min(count, a.get(gram) ?? 0)
+  for (let i = 0; i < text.length;) {
+    const cp = text.codePointAt(i)!
+    i += cp > 0xffff ? 2 : 1
+    if (prev !== -1) {
+      const gram = prev * CODE_POINT_SPACE + cp
+      const limit = aCounts.get(gram)
+      if (limit !== undefined) {
+        const seen = scratch.get(gram) ?? 0
+        if (seen < limit) {
+          scratch.set(gram, seen + 1)
+          overlap += 1
+        }
+      }
+      bSize += 1
+    }
+    prev = cp
+  }
+  if (!aSize || !bSize) return 0
   return (2 * overlap) / (aSize + bSize)
 }
 
-function fuzzyRange(
+function intervalDistance(start: number, end: number, expected: number) {
+  if (expected < start) return start - expected
+  if (expected >= end) return expected - (end - 1)
+  return 0
+}
+
+function chapterRange(
   book: BookParagraphIndex,
   anchor: ParagraphAnchor,
   expected: number,
-) {
+): readonly [number, number] | null {
+  if (!anchor.chapterTitle) return null
   const total = book.normalized.length
-  const sameTitle = book.chapters
-    .map((chapter, i) => ({ chapter, i }))
-    .filter(({ chapter }) => chapter.title === anchor.chapterTitle)
-  if (anchor.chapterTitle && sameTitle.length) {
-    const nearest = sameTitle.reduce((a, b) =>
-      Math.abs(b.chapter.lineIndex - expected) <
-      Math.abs(a.chapter.lineIndex - expected)
-        ? b
-        : a,
+  let bestStart = -1
+  let bestEnd = -1
+  let bestDist = Infinity
+  for (let i = 0; i < book.chapters.length; i += 1) {
+    const chapter = book.chapters[i]
+    if (chapter.title !== anchor.chapterTitle) continue
+    const start = Math.max(0, Math.min(total, chapter.lineIndex))
+    const end = Math.max(
+      start,
+      Math.min(total, book.chapters[i + 1]?.lineIndex ?? total),
     )
-    const start = nearest.chapter.lineIndex
-    const end = book.chapters[nearest.i + 1]?.lineIndex ?? total
-    return [start, end] as const
+    const dist = intervalDistance(start, end, expected)
+    if (dist < bestDist) {
+      bestDist = dist
+      bestStart = start
+      bestEnd = end
+    }
   }
+  return bestStart >= 0 ? [bestStart, bestEnd] : null
+}
+
+function windowRange(
+  total: number,
+  expected: number,
+): readonly [number, number] {
   const window = Math.max(
     MIN_FUZZY_WINDOW,
     Math.round(total * FUZZY_WINDOW_RATIO),
   )
-  return [
-    Math.max(0, expected - window),
-    Math.min(total, expected + window),
-  ] as const
+  return [Math.max(0, expected - window), Math.min(total, expected + window)]
 }
 
-function fuzzyMatch(
+function scanFuzzyRange(
   book: BookParagraphIndex,
   anchor: ParagraphAnchor,
   expected: number,
+  grams: Map<number, number>,
+  gramCount: number,
+  start: number,
+  end: number,
+  scratch: Map<number, number>,
 ) {
   const text = anchor.text
-  if (text.length < MIN_FUZZY_LENGTH) return undefined
-
-  const grams = bigrams(text)
-  const gramCount = text.length - 1
-  const [start, end] = fuzzyRange(book, anchor, expected)
   const candidates: { index: number; score: number }[] = []
 
   for (let index = start; index < end; index += 1) {
@@ -213,7 +273,7 @@ function fuzzyMatch(
       candidate.length * 3 >= text.length &&
       text.length * 3 >= candidate.length
     ) {
-      score = similarity(grams, gramCount, candidate)
+      score = similarity(grams, gramCount, candidate, scratch)
     }
     if (score >= MIN_SIMILARITY) {
       // Context bonus (up to +0.125) beats lookalikes elsewhere.
@@ -225,6 +285,35 @@ function fuzzyMatch(
   }
 
   return pickBest(candidates, expected)
+}
+
+function fuzzyMatch(
+  book: BookParagraphIndex,
+  anchor: ParagraphAnchor,
+  expected: number,
+) {
+  const text = anchor.text
+  if (text.length < MIN_FUZZY_LENGTH) return undefined
+
+  const { counts: grams, size: gramCount } = codePointBigrams(text)
+  const scratch = new Map<number, number>()
+  // Stay within the anchor's chapter when it still exists so a deleted
+  // paragraph is marked missing rather than silently overwritten by a
+  // lookalike in another chapter. Only fall back to the window when the
+  // chapter itself is gone.
+  const [start, end] =
+    chapterRange(book, anchor, expected) ??
+    windowRange(book.normalized.length, expected)
+  return scanFuzzyRange(
+    book,
+    anchor,
+    expected,
+    grams,
+    gramCount,
+    start,
+    end,
+    scratch,
+  )
 }
 
 function isStale(

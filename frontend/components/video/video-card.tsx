@@ -19,7 +19,11 @@ export function VideoCard({
     <GridItem
       title={video.title}
       cover={video.cover}
-      duration={formatClock(Math.round(video.durationMs / 1000))}
+      duration={
+        video.durationMs > 0
+          ? formatClock(Math.round(video.durationMs / 1000))
+          : undefined
+      }
       starred={video.starred}
       deleted={video.deleted}
       isSelected={isSelected}

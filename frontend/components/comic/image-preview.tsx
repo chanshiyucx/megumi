@@ -68,8 +68,9 @@ function ImagePreview({
     onIndexChange(index + 1)
   }
 
+  // Preview never closes on tap (swipe down or Esc closes), so double-tapping
+  // to star can never misfire as closing.
   const gestures = usePressGestures({
-    onTap: onClose,
     onDoubleTap: (press) => {
       const starred = toggleStar()
       if (starred !== undefined) starBurst.show(press.x, press.y, starred)
@@ -185,23 +186,36 @@ function ImagePreview({
     }
   }, [index, images])
 
-  // Horizontal touch swipe flips pages; mostly vertical drags are ignored.
+  // Horizontal touch swipe flips pages; downward swipe closes preview.
+  // Skip swipe actions while the page is pinch-zoomed so panning works.
+  const isZoomed = () => (window.visualViewport?.scale ?? 1) > 1.01
   const handleTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length !== 1 || isZoomed()) {
+      touchStartRef.current = null
+      return
+    }
     const t = e.touches[0]
     touchStartRef.current = { x: t.clientX, y: t.clientY }
+  }
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length > 1) touchStartRef.current = null
   }
   const handleTouchEnd = (e: React.TouchEvent) => {
     const start = touchStartRef.current
     touchStartRef.current = null
-    if (!start) return
+    if (!start || isZoomed()) return
 
     const t = e.changedTouches[0]
     const dx = t.clientX - start.x
     const dy = t.clientY - start.y
-    if (Math.abs(dx) < SWIPE_THRESHOLD || Math.abs(dx) <= Math.abs(dy)) return
-
-    if (dx < 0) goNext()
-    else goPrev()
+    if (Math.abs(dx) >= SWIPE_THRESHOLD && Math.abs(dx) > Math.abs(dy)) {
+      if (dx < 0) goNext()
+      else goPrev()
+      return
+    }
+    if (dy >= SWIPE_THRESHOLD && dy > Math.abs(dx)) {
+      onClose()
+    }
   }
 
   if (!currentImage) return null
@@ -221,6 +235,7 @@ function ImagePreview({
       <div
         className="relative h-full w-full touch-manipulation"
         onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={() => {
           touchStartRef.current = null

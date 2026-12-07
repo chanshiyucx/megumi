@@ -111,7 +111,7 @@ export const BookLine = memo(function BookLine({
         // reaches a little past the text on every side (into pl-4, pr-6 and
         // pb-4) and runs on unbroken into favorited neighbours.
         starred &&
-          'before:bg-love/10 relative isolate before:absolute before:left-2 before:right-4 before:-z-10',
+          'before:bg-love/20 relative isolate before:absolute before:left-2 before:right-4 before:-z-10',
         starred &&
           (starredBefore
             ? 'before:top-0'

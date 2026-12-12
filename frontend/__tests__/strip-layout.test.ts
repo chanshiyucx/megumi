@@ -4,7 +4,9 @@ import { createOriginalQueue } from '@/components/comic/lib/original-queue'
 import {
   classifyTouchSwipe,
   createWheelFlipDetector,
+  createWheelTailAbsorber,
   SWIPE_THRESHOLD,
+  WHEEL_CLOSE_THRESHOLD,
 } from '@/components/comic/lib/preview-gestures'
 import {
   clamp,
@@ -387,6 +389,67 @@ describe('preview-gestures properties (regression b7e1583 & d2e4925)', () => {
     // Discrete wheel notch (deltaMode = 1) flips every notch
     expect(detector.feed(3, 0, 1)).toBe('next')
     expect(detector.feed(-3, 0, 1)).toBe('prev')
+  })
+
+  it('closes on trackpad two-finger swipe down while guarding upward, diagonal, and discrete ticks', () => {
+    const detector = createWheelFlipDetector()
+
+    // Upward swipe (deltaY > 0 under natural scrolling) is ignored
+    expect(detector.feed(0, 50)).toBeNull()
+    expect(detector.feed(0, 50)).toBeNull()
+
+    // Discrete vertical wheel notches (deltaMode = 1) never close
+    expect(detector.feed(0, -100, 1)).toBeNull()
+
+    // Partial downward swipe interrupted by upward movement resets accumulator
+    expect(detector.feed(0, -(WHEEL_CLOSE_THRESHOLD - 20))).toBeNull()
+    expect(detector.feed(0, 10)).toBeNull()
+    expect(detector.feed(0, -30)).toBeNull()
+
+    // Partial downward swipe interrupted by horizontal movement resets accumulator
+    detector.reset()
+    expect(detector.feed(0, -(WHEEL_CLOSE_THRESHOLD - 10))).toBeNull()
+    expect(detector.feed(20, -5)).toBeNull()
+    expect(detector.feed(0, -20)).toBeNull()
+
+    // Diagonal tie (|deltaX| === |deltaY|) does not accumulate close
+    detector.reset()
+    expect(detector.feed(50, -50)).toBeNull()
+    expect(detector.feed(50, -50)).toBeNull()
+
+    // Genuine trackpad two-finger swipe down (negative deltaY) closes
+    detector.reset()
+    expect(detector.feed(4, -30)).toBeNull()
+    expect(detector.feed(-3, -30)).toBeNull()
+    expect(detector.feed(2, -(WHEEL_CLOSE_THRESHOLD - 60))).toBe('close')
+
+    // After closing, state resets cleanly
+    expect(detector.feed(0, -20)).toBeNull()
+
+    // Vertical swiping resets uncommitted horizontal dx so slight drift can't flip
+    detector.reset()
+    expect(detector.feed(40, 0)).toBeNull()
+    expect(detector.feed(5, 30)).toBeNull()
+    expect(detector.feed(30, 0)).toBeNull()
+  })
+
+  it('absorbs decaying swipe-down momentum tail and releases on fresh gestures', () => {
+    const shouldAbsorb = createWheelTailAbsorber(30)
+
+    // Still accelerating to peak, then decaying tail -> absorbed
+    expect(shouldAbsorb(0, -40)).toBe(true)
+    expect(shouldAbsorb(2, -25)).toBe(true)
+    expect(shouldAbsorb(1, -12)).toBe(true)
+    expect(shouldAbsorb(0, -5)).toBe(true)
+
+    // Sharp re-acceleration after decaying below half peak -> new gesture
+    expect(shouldAbsorb(0, -20)).toBe(false)
+
+    // Reversal, horizontal, or discrete wheel immediately releases
+    const absorber2 = createWheelTailAbsorber(20)
+    expect(absorber2(0, 5)).toBe(false)
+    expect(absorber2(15, -10)).toBe(false)
+    expect(absorber2(0, -20, 1)).toBe(false)
   })
 
   it('classifies horizontal, downward, upward, and diagonal touch swipes', () => {

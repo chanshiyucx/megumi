@@ -14,8 +14,40 @@ import { scheduleOriginal } from './lib/original-queue'
 import {
   classifyTouchSwipe,
   createWheelFlipDetector,
+  createWheelTailAbsorber,
   WHEEL_IDLE_MS,
 } from './lib/preview-gestures'
+
+function isZoomed() {
+  return (window.visualViewport?.scale ?? 1) > 1.01
+}
+
+function absorbClosingWheelMomentum(initialStep: number) {
+  const shouldAbsorb = createWheelTailAbsorber(initialStep)
+  let timer = 0
+
+  const cleanup = () => {
+    clearTimeout(timer)
+    window.removeEventListener('wheel', onWheel, true)
+    window.removeEventListener('pointerdown', cleanup, true)
+    window.removeEventListener('keydown', cleanup, true)
+  }
+
+  const onWheel = (e: WheelEvent) => {
+    if (e.ctrlKey || !shouldAbsorb(e.deltaX, e.deltaY, e.deltaMode)) {
+      cleanup()
+      return
+    }
+    e.preventDefault()
+    clearTimeout(timer)
+    timer = window.setTimeout(cleanup, WHEEL_IDLE_MS)
+  }
+
+  window.addEventListener('wheel', onWheel, { passive: false, capture: true })
+  window.addEventListener('pointerdown', cleanup, { capture: true })
+  window.addEventListener('keydown', cleanup, { capture: true })
+  timer = window.setTimeout(cleanup, WHEEL_IDLE_MS)
+}
 
 interface ImagePreviewProps {
   comicId: string
@@ -100,8 +132,9 @@ function ImagePreview({
     timer: 0,
   })
   const handleWheel = useEffectEvent((e: WheelEvent) => {
-    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return
-    // Also keeps the browser's own swipe from going back / forward in history.
+    // Skip pinch-zoom (ctrlKey) and zoomed-in panning so browser gestures work.
+    if (e.ctrlKey || isZoomed()) return
+    // Keeps browser history swipe and background page scroll from firing.
     e.preventDefault()
     const wheel = wheelRef.current
     clearTimeout(wheel.timer)
@@ -111,6 +144,10 @@ function ImagePreview({
     const action = wheel.detector.feed(e.deltaX, e.deltaY, e.deltaMode)
     if (action === 'next') goNext()
     else if (action === 'prev') goPrev()
+    else if (action === 'close') {
+      absorbClosingWheelMomentum(-e.deltaY)
+      onClose()
+    }
   })
 
   // Not React's onWheel: that listener is passive and cannot preventDefault.
@@ -172,7 +209,6 @@ function ImagePreview({
 
   // Horizontal touch swipe flips pages; downward swipe closes preview.
   // Skip swipe actions while the page is pinch-zoomed so panning works.
-  const isZoomed = () => (window.visualViewport?.scale ?? 1) > 1.01
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length !== 1 || isZoomed()) {
       touchStartRef.current = null

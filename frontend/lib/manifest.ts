@@ -8,6 +8,7 @@ import {
 import type {
   Author,
   Book,
+  Chapter,
   Comic,
   Image,
   Library,
@@ -292,6 +293,20 @@ export async function fetchRemoteCatalog({
   }
 }
 
+/** Chapters with their stars read from `tags`. */
+export function withChapterTags(
+  chapters: readonly Pick<Chapter, 'title' | 'lineIndex'>[],
+  bookTitle: string,
+  tags: RemoteTags,
+): Chapter[] {
+  return chapters.map((chapter) => ({
+    ...chapter,
+    starred: Boolean(
+      tags.chapters[chapterTagId(bookTitle, chapter.title)]?.starred,
+    ),
+  }))
+}
+
 export async function fetchRemoteBookChapters(
   source: RemoteBookSource,
   { tags }: FetchRemoteDetailOptions = {},
@@ -300,12 +315,7 @@ export async function fetchRemoteBookChapters(
     source.detailUrl,
     tags,
   )
-  return book.chapters.map((chapter) => ({
-    ...chapter,
-    starred: Boolean(
-      resolvedTags.chapters[chapterTagId(source.title, chapter.title)]?.starred,
-    ),
-  }))
+  return withChapterTags(book.chapters, source.title, resolvedTags)
 }
 
 export async function fetchRemoteComicImages(

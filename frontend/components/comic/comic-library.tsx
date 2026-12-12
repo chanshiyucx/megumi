@@ -3,6 +3,7 @@ import { useMemo } from 'react'
 import { CoverGrid } from '@/components/media-card/cover-grid'
 import { Button } from '@/components/ui/button'
 import { usePanelNav } from '@/hooks/use-panel-nav'
+import { getOwn } from '@/lib/guards'
 import { selectOrderedComicsForLibrary } from '@/lib/library-queries'
 import { cn, LIST_PANEL_CLASS } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
@@ -32,7 +33,9 @@ export function ComicLibrary({ selectedLibrary }: ComicLibraryProps) {
   const comicId = useUIStore(
     (s) => s.navStatus[selectedLibrary.id]?.comicId ?? '',
   )
-  const comicIds = useLibraryStore((s) => s.libraryComics[selectedLibrary.id])
+  const comicIds = useLibraryStore((s) =>
+    getOwn(s.libraryComics, selectedLibrary.id),
+  )
   const comicsById = useLibraryStore((s) => s.comics)
   const comics = useMemo(
     () => selectOrderedComicsForLibrary(comicIds, comicsById, sortMode),

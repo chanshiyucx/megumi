@@ -67,13 +67,21 @@ export function hydrateTabsFromRemote(
   expectedSeq?: number,
 ) {
   if (expectedSeq !== undefined && expectedSeq !== localWriteSeq) {
-    // Keep concurrent local tab mutations, but still prune items removed from
-    // the refreshed catalog.
+    // Keep concurrent local tab mutations, but still prune removed items and
+    // refresh titles from the updated catalog.
     useTabsStore.setState((state) => {
       const validTabs = state.tabs
         .map((tab) => resolveTab(tab.id))
         .filter((tab): tab is Tab => Boolean(tab))
-      if (validTabs.length === state.tabs.length) return state
+      const unchanged =
+        validTabs.length === state.tabs.length &&
+        validTabs.every(
+          (tab, i) =>
+            tab.id === state.tabs[i].id &&
+            tab.title === state.tabs[i].title &&
+            tab.type === state.tabs[i].type,
+        )
+      if (unchanged) return state
       return {
         tabs: validTabs,
         activeTab: validTabs.some((tab) => tab.id === state.activeTab)

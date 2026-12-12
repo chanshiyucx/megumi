@@ -1,13 +1,20 @@
 import fc from 'fast-check'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ParagraphFavorite } from '@/lib/remote-paragraphs'
+import { createWriteQueue } from '@/lib/api'
+import type {
+  ParagraphFavorite,
+  RemoteParagraphMutation,
+} from '@/lib/remote-paragraphs'
 import type { RemoteTabMutation } from '@/lib/remote-tabs'
 import type { LibraryType } from '@/types/library'
 
 // Every remote write is recorded instead of sent; tests decide which fail.
 const remote = vi.hoisted(() => ({
   tabMutations: [] as RemoteTabMutation[],
+  writeParagraphs: null as
+    ((mutations: RemoteParagraphMutation[]) => Promise<void>) | null,
   failParagraphWrite: (): boolean => false,
+  remoteParagraphs: {} as Record<string, ParagraphFavorite>,
 }))
 
 vi.mock('@/lib/remote-tabs', async (importOriginal) => ({
@@ -22,10 +29,13 @@ vi.mock('@/lib/remote-tabs', async (importOriginal) => ({
 
 vi.mock('@/lib/remote-paragraphs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/remote-paragraphs')>()),
-  queueRemoteParagraphMutations: () =>
-    remote.failParagraphWrite()
-      ? Promise.reject(new Error('write failed'))
-      : Promise.resolve(),
+  fetchRemoteParagraphs: () => Promise.resolve(remote.remoteParagraphs),
+  queueRemoteParagraphMutations: (mutations: RemoteParagraphMutation[]) =>
+    remote.writeParagraphs
+      ? remote.writeParagraphs(mutations)
+      : remote.failParagraphWrite()
+        ? Promise.reject(new Error('write failed'))
+        : Promise.resolve(),
 }))
 
 const { createDetailLoader } = await import('@/store/library')
@@ -205,6 +215,23 @@ describe('tabs store model (local state ⇄ Worker convergence)', () => {
     )
   })
 
+  it('hydrate after a concurrent local write refreshes changed titles without disturbing local order', () => {
+    resetTabs()
+    const seq = getTabWriteSeq()
+    useTabsStore
+      .getState()
+      .addTab({ type: 'book', id: 'a', title: 'Old Title' })
+    hydrateTabsFromRemote(
+      { tabIds: ['other'], initialized: true },
+      (id) =>
+        id === 'a' ? { type: 'book', id: 'a', title: 'New Title' } : undefined,
+      seq,
+    )
+    expect(useTabsStore.getState().tabs).toEqual([
+      { type: 'book', id: 'a', title: 'New Title' },
+    ])
+  })
+
   it('parseLegacyTabIds keeps the first of each non-empty string id, in order', () => {
     fc.assert(
       fc.property(
@@ -325,60 +352,266 @@ const paragraph = (id: string, text = id): ParagraphFavorite => ({
 })
 
 describe('paragraphs store optimistic writes', () => {
-  it('ends exactly at the model of the writes the Worker accepted', async () => {
-    const idArb = fc.constantFrom('p1', 'p2', 'p3')
-    await fc.assert(
-      fc.asyncProperty(
-        fc.array(
-          fc.record({
-            kind: fc.constantFrom('add', 'remove', 'update', 'missing'),
-            ids: fc.uniqueArray(idArb, { minLength: 1, maxLength: 3 }),
-            text: fc.constantFrom('one', 'two'),
-            fail: fc.boolean(),
-          }),
-          { maxLength: 25 },
-        ),
-        async (ops) => {
-          useParagraphsStore.setState({
-            paragraphs: {},
-            missing: {},
-            status: 'ready',
-          })
-          const model: Record<string, ParagraphFavorite> = {}
-          const missing: Record<string, true> = {}
-          for (const op of ops) {
-            remote.failParagraphWrite = () => op.fail
-            const store = useParagraphsStore.getState()
-            if (op.kind === 'missing') {
-              store.setMissing(
-                Object.fromEntries(op.ids.map((id) => [id, true])),
-              )
-              for (const id of op.ids) missing[id] = true
-              continue
-            }
-            const entries = op.ids.map((id) => paragraph(id, op.text))
-            if (op.kind === 'add') await store.addParagraphs(entries)
-            if (op.kind === 'remove') await store.removeParagraphs(op.ids)
-            if (op.kind === 'update') await store.updateParagraphs(entries)
-            if (op.fail) continue
-            for (const entry of entries) {
-              // The Worker's add is idempotent: an existing id is kept.
-              if (op.kind === 'add' && !model[entry.id]) model[entry.id] = entry
-              if (op.kind === 'update' && model[entry.id])
-                model[entry.id] = entry
-              if (op.kind === 'remove' && model[entry.id]) {
-                delete model[entry.id]
-                delete missing[entry.id]
+  it('sends an undo triggered by a store subscriber after the original write', async () => {
+    const entry = paragraph('p1')
+    useParagraphsStore.setState({ paragraphs: { p1: entry }, missing: {} })
+    const operations: RemoteParagraphMutation['operation'][] = []
+    const queue = createWriteQueue()
+    remote.writeParagraphs = ([mutation]) =>
+      queue.run(async () => {
+        operations.push(mutation.operation)
+      })
+    let restored: Promise<void> | undefined
+    const unsubscribe = useParagraphsStore.subscribe(({ paragraphs }) => {
+      if (paragraphs.p1) return
+      unsubscribe()
+      restored = useParagraphsStore.getState().addParagraphs([entry])
+    })
+    try {
+      await useParagraphsStore.getState().removeParagraphs([entry.id])
+      await restored
+      expect(operations).toEqual(['remove', 'add'])
+      expect(useParagraphsStore.getState().paragraphs.p1).toEqual(entry)
+    } finally {
+      unsubscribe()
+      remote.writeParagraphs = null
+    }
+  })
+
+  it.each([true, false])(
+    'keeps the recomputed missing flag until the restore settles (success: %s)',
+    async (restoreSucceeds) => {
+      const entry = paragraph('p1')
+      useParagraphsStore.setState({
+        paragraphs: { p1: entry },
+        missing: { p1: true },
+      })
+      const removeResult = Promise.withResolvers<void>()
+      const restoreResult = Promise.withResolvers<void>()
+      const queue = createWriteQueue()
+      remote.writeParagraphs = ([mutation]) =>
+        queue.run(() =>
+          mutation.operation === 'remove'
+            ? removeResult.promise
+            : restoreResult.promise,
+        )
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const store = useParagraphsStore.getState()
+      const removing = store.removeParagraphs([entry.id])
+      const restoring = store.addParagraphs([entry])
+      store.setMissing({ p1: true })
+      try {
+        removeResult.resolve()
+        await removing
+        expect(useParagraphsStore.getState().missing.p1).toBe(true)
+      } finally {
+        if (restoreSucceeds) restoreResult.resolve()
+        else restoreResult.reject(new Error('restore failed'))
+        await restoring
+        remote.writeParagraphs = null
+        errorSpy.mockRestore()
+      }
+      expect(useParagraphsStore.getState().paragraphs.p1).toEqual(
+        restoreSucceeds ? entry : undefined,
+      )
+      expect(useParagraphsStore.getState().missing.p1).toBe(
+        restoreSucceeds ? true : undefined,
+      )
+    },
+  )
+
+  it('keeps a refresh that lands while a write is in flight', async () => {
+    const mine = paragraph('p1')
+    const theirs = paragraph('p2')
+    useParagraphsStore.setState({ paragraphs: {}, missing: {} })
+    const write = Promise.withResolvers<void>()
+    remote.writeParagraphs = () => write.promise
+    const adding = useParagraphsStore.getState().addParagraphs([mine])
+    try {
+      // Another device added p2; the server has not applied p1 yet.
+      remote.remoteParagraphs = { p2: theirs }
+      await useParagraphsStore.getState().refresh()
+      expect(useParagraphsStore.getState().paragraphs).toEqual({
+        p1: mine,
+        p2: theirs,
+      })
+    } finally {
+      write.resolve()
+      await adding
+      remote.writeParagraphs = null
+      remote.remoteParagraphs = {}
+    }
+    expect(useParagraphsStore.getState().paragraphs).toEqual({
+      p1: mine,
+      p2: theirs,
+    })
+  })
+
+  it('lets a ready subscriber act on the freshly loaded paragraphs', async () => {
+    const entry = paragraph('p1')
+    useParagraphsStore.setState({ status: 'idle', paragraphs: {}, missing: {} })
+    remote.remoteParagraphs = { p1: entry }
+    const write = vi.fn(async () => {})
+    remote.writeParagraphs = write
+    let removing: Promise<void> | undefined
+    const unsubscribe = useParagraphsStore.subscribe((state, previous) => {
+      if (state.status === 'ready' && previous.status !== 'ready') {
+        removing = state.removeParagraphs([entry.id])
+      }
+    })
+    try {
+      await useParagraphsStore.getState().refresh()
+      await removing
+      expect(write).toHaveBeenCalledExactlyOnceWith([
+        { operation: 'remove', id: entry.id },
+      ])
+      expect(useParagraphsStore.getState().paragraphs).toEqual({})
+    } finally {
+      unsubscribe()
+      remote.writeParagraphs = null
+      remote.remoteParagraphs = {}
+    }
+  })
+
+  it('ends exactly at the model of the writes the Worker accepted (sequential)', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const idArb: fc.Arbitrary<string> = fc.constantFrom(
+      'p1',
+      'p2',
+      'p3',
+      'toString',
+      '__proto__',
+    )
+    try {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(
+            fc.record({
+              kind: fc.constantFrom('add', 'remove', 'update', 'missing'),
+              ids: fc.array(idArb, { minLength: 1, maxLength: 4 }),
+              text: fc.constantFrom('one', 'two'),
+              fail: fc.boolean(),
+            }),
+            { maxLength: 25 },
+          ),
+          async (ops) => {
+            useParagraphsStore.setState({
+              paragraphs: {},
+              missing: {},
+              status: 'ready',
+            })
+            const model = new Map<string, ParagraphFavorite>()
+            const missing = new Set<string>()
+            for (const op of ops) {
+              remote.failParagraphWrite = () => op.fail
+              const store = useParagraphsStore.getState()
+              if (op.kind === 'missing') {
+                for (const id of op.ids) missing.add(id)
+                store.setMissing(
+                  Object.fromEntries(op.ids.map((id) => [id, true])),
+                )
+                continue
+              }
+              const entries = op.ids.map((id) => paragraph(id, op.text))
+              if (op.kind === 'add') await store.addParagraphs(entries)
+              if (op.kind === 'remove') await store.removeParagraphs(op.ids)
+              if (op.kind === 'update') await store.updateParagraphs(entries)
+              if (op.fail) continue
+              for (const entry of entries) {
+                // The Worker's add is idempotent: an existing id is kept.
+                if (op.kind === 'add' && !model.has(entry.id)) {
+                  model.set(entry.id, entry)
+                }
+                if (op.kind === 'update' && model.has(entry.id)) {
+                  model.set(entry.id, entry)
+                }
+                if (op.kind === 'remove' && model.delete(entry.id)) {
+                  missing.delete(entry.id)
+                }
               }
             }
-          }
-          const state = useParagraphsStore.getState()
-          expect(state.paragraphs).toEqual(model)
-          expect(state.missing).toEqual(missing)
-        },
-      ),
-    )
-    remote.failParagraphWrite = () => false
+            const state = useParagraphsStore.getState()
+            expect(new Map(Object.entries(state.paragraphs))).toEqual(model)
+            expect(new Set(Object.keys(state.missing))).toEqual(missing)
+          },
+        ),
+      )
+    } finally {
+      remote.failParagraphWrite = () => false
+      errorSpy.mockRestore()
+    }
+  })
+
+  it('replays overlapping writes after a request fails', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const idArb = fc.constantFrom('p1', 'p2', 'p3')
+    try {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.array(
+            fc.record({
+              kind: fc.constantFrom('add', 'remove', 'update'),
+              ids: fc.array(idArb, { minLength: 1, maxLength: 3 }),
+              text: fc.constantFrom('v1', 'v2', 'v3'),
+              fail: fc.boolean(),
+            }),
+            { minLength: 2, maxLength: 15 },
+          ),
+          async (ops) => {
+            useParagraphsStore.setState({
+              paragraphs: {},
+              missing: {},
+              status: 'ready',
+            })
+            const queue = createWriteQueue()
+            const workerModel = new Map<string, ParagraphFavorite>()
+            let failNext = false
+
+            remote.writeParagraphs = (mutations) => {
+              const shouldFail = failNext
+              return queue.run(async () => {
+                if (shouldFail) throw new Error('network blip')
+                for (const m of mutations) {
+                  if (m.operation === 'remove') {
+                    workerModel.delete(m.id)
+                    continue
+                  }
+                  const previous = workerModel.get(m.paragraph.id)
+                  if (m.operation === 'add' && !previous) {
+                    workerModel.set(m.paragraph.id, m.paragraph)
+                  }
+                  if (m.operation === 'update' && previous) {
+                    workerModel.set(m.paragraph.id, {
+                      ...m.paragraph,
+                      createdAt: previous.createdAt,
+                    })
+                  }
+                }
+              })
+            }
+
+            // Fire all writes concurrently without awaiting between them.
+            const store = useParagraphsStore.getState()
+            const inFlight = ops.map((op) => {
+              failNext = op.fail
+              const entries = op.ids.map((id) => paragraph(id, op.text))
+              if (op.kind === 'add') return store.addParagraphs(entries)
+              if (op.kind === 'remove') return store.removeParagraphs(op.ids)
+              return store.updateParagraphs(entries)
+            })
+
+            await Promise.all(inFlight)
+            expect(
+              new Map(Object.entries(useParagraphsStore.getState().paragraphs)),
+            ).toEqual(workerModel)
+          },
+        ),
+        { numRuns: 150 },
+      )
+    } finally {
+      remote.writeParagraphs = null
+      errorSpy.mockRestore()
+    }
   })
 })
 

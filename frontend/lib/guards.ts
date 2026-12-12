@@ -8,10 +8,28 @@ export function isPlainObject(
 
 /** `record[key]` for own keys only, so "__proto__" or "constructor" never leak. */
 export function getOwn<T>(
-  record: Record<string, T>,
+  record: Readonly<Record<string, T>>,
   key: string,
 ): T | undefined {
   return Object.hasOwn(record, key) ? record[key] : undefined
+}
+
+/** Defines `record[key] = value` as an own property, even when `key` is "__proto__". */
+export function setOwn<K extends string, T>(
+  record: Partial<Record<K, T>>,
+  key: K,
+  value: T,
+) {
+  if (key === '__proto__') {
+    Object.defineProperty(record, key, {
+      value,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    })
+  } else {
+    record[key] = value
+  }
 }
 
 export function exists<T>(value: T | undefined): value is T {

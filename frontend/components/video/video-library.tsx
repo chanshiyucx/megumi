@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { CoverGrid } from '@/components/media-card/cover-grid'
 import { usePanelNav } from '@/hooks/use-panel-nav'
+import { getOwn } from '@/lib/guards'
 import { selectOrderedByTag } from '@/lib/library-queries'
 import { cn, LIST_PANEL_CLASS } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
@@ -20,8 +21,8 @@ export function VideoLibrary({ selectedLibrary }: VideoLibraryProps) {
   const videoId = useUIStore(
     (state) => state.navStatus[selectedLibrary.id]?.videoId ?? '',
   )
-  const videoIds = useLibraryStore(
-    (state) => state.libraryVideos[selectedLibrary.id],
+  const videoIds = useLibraryStore((state) =>
+    getOwn(state.libraryVideos, selectedLibrary.id),
   )
   const videosById = useLibraryStore((state) => state.videos)
   const videos = useMemo(

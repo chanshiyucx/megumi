@@ -6,12 +6,13 @@ import {
   collectFavoriteImageComicIds,
   comicIdForImageKey,
 } from '@/lib/favorites'
-import { getOwn } from '@/lib/guards'
+import { getOwn, setOwn } from '@/lib/guards'
 import { compareTitles } from '@/lib/library-queries'
 import {
   fetchRemoteBookChapters,
   fetchRemoteCatalog,
   fetchRemoteComicImages,
+  withChapterTags,
   type RemoteBookSource,
   type RemoteCatalog,
   type RemoteComicSource,
@@ -118,23 +119,6 @@ function readStoredLibraryOrder() {
     : []
 }
 
-/** Chapters with their stars re-read from `tags`. */
-function withChapterTags(
-  chapters: readonly Chapter[],
-  bookTitle: string,
-  tags: RemoteTags,
-): Chapter[] {
-  return chapters.map((chapter) => ({
-    ...chapter,
-    starred: Boolean(
-      readRemoteTags(tags, {
-        targetType: 'chapter',
-        targetId: chapterTagId(bookTitle, chapter.title),
-      }).starred,
-    ),
-  }))
-}
-
 /** Pages with their stars re-read from `tags`. */
 function withImageTags(images: readonly Image[], tags: RemoteTags): Image[] {
   return images.map((image) => ({
@@ -239,11 +223,11 @@ export function indexItems<T extends { id: string }>(
   const byId: Record<string, T> = {}
   const groups: Record<string, string[]> = {}
   for (const item of items) {
-    byId[item.id] = item
+    setOwn(byId, item.id, item)
     const groupKey = groupOf(item)
     const bucket = getOwn(groups, groupKey)
     if (bucket) bucket.push(item.id)
-    else groups[groupKey] = [item.id]
+    else setOwn(groups, groupKey, [item.id])
   }
   for (const ids of Object.values(groups)) {
     ids.sort((a, b) => compareTitles(titleOf(byId[a]), titleOf(byId[b])))
@@ -256,8 +240,9 @@ function buildMaps(
   previous: LibraryState,
   invalidateDetails: boolean,
 ) {
-  const libraries: Record<string, Library> = {}
-  for (const library of catalog.libraries) libraries[library.id] = library
+  const libraries = Object.fromEntries(
+    catalog.libraries.map((library) => [library.id, library]),
+  )
 
   const comicIndex = indexItems(
     catalog.comics,
@@ -312,9 +297,9 @@ function buildMaps(
 
   const bookChapterStatus: Record<string, LoadStatus> = {}
   for (const book of catalog.books) {
-    const previousStatus = getOwn(previous.bookChapterStatus, book.id) ?? 'idle'
-    bookChapterStatus[book.id] =
-      invalidateDetails && previousStatus !== 'idle' ? 'idle' : previousStatus
+    bookChapterStatus[book.id] = invalidateDetails
+      ? 'idle'
+      : (getOwn(previous.bookChapterStatus, book.id) ?? 'idle')
   }
 
   return {
@@ -418,41 +403,9 @@ const ITEM_TARGET_TYPE = {
   videos: 'video',
 } as const
 
-// Optimistic tag write for a comic, book or video, rolled back on failure.
-async function updateItemTags(
-  collection: keyof typeof ITEM_TARGET_TYPE,
-  id: string,
-  tags: FileTags,
-) {
-  const bucket = useLibraryStore.getState()[collection]
-  const previous = Object.hasOwn(bucket, id) ? bucket[id] : undefined
-  if (!previous) return
-  const rollbackSnapshot = snapshotPatchedTags(previous, tags)
-  const write = (next: FileTags) => {
-    useLibraryStore.setState((state) => {
-      const items = state[collection]
-      const item = Object.hasOwn(items, id) ? items[id] : undefined
-      if (item) applyFileTags(item, next)
-    })
-  }
-
-  await commitTagUpdate({
-    target: {
-      targetType: ITEM_TARGET_TYPE[collection],
-      targetId: previous.title,
-    },
-    tags,
-    getLatestTags: () => latestTags,
-    apply: write,
-    rollback: write,
-    rollbackSnapshot,
-    errorMessage: `Failed to update ${collection} tags for ${id}:`,
-  })
-}
-
 export const useLibraryStore = create<LibraryState>()(
   immer((set, get) => {
-    const updateNestedTags = async <T extends { starred: boolean }>({
+    const commitTag = ({
       target,
       tags,
       previous,
@@ -461,19 +414,41 @@ export const useLibraryStore = create<LibraryState>()(
     }: {
       target: TagTarget
       tags: FileTags
-      previous: T
+      previous: { starred: boolean; deleted?: boolean }
       mutate: (state: LibraryState, next: FileTags) => void
       errorMessage: string
     }) => {
-      const rollbackSnapshot = snapshotPatchedTags(previous, tags)
-      await commitTagUpdate({
+      const write = (next: FileTags) => set((state) => mutate(state, next))
+      return commitTagUpdate({
         target,
         tags,
         getLatestTags: () => latestTags,
-        apply: (next) => set((state) => mutate(state, next)),
-        rollback: (next) => set((state) => mutate(state, next)),
-        rollbackSnapshot,
+        apply: write,
+        rollback: write,
+        rollbackSnapshot: snapshotPatchedTags(previous, tags),
         errorMessage,
+      })
+    }
+
+    const updateItemTags = async (
+      collection: keyof typeof ITEM_TARGET_TYPE,
+      id: string,
+      tags: FileTags,
+    ) => {
+      const previous = getOwn<Comic | Book | Video>(get()[collection], id)
+      if (!previous) return
+      return commitTag({
+        target: {
+          targetType: ITEM_TARGET_TYPE[collection],
+          targetId: previous.title,
+        },
+        tags,
+        previous,
+        mutate: (state, next) => {
+          const item = getOwn<Comic | Book | Video>(state[collection], id)
+          if (item) applyFileTags(item, next)
+        },
+        errorMessage: `Failed to update ${collection} tags for ${id}:`,
       })
     }
 
@@ -645,7 +620,7 @@ export const useLibraryStore = create<LibraryState>()(
           (image) => image.path === imageKey,
         )
         if (!previous) return
-        await updateNestedTags({
+        await commitTag({
           target: { targetType: 'image', targetId: imageKey },
           tags,
           previous,
@@ -671,7 +646,7 @@ export const useLibraryStore = create<LibraryState>()(
           (chapter) => chapter.lineIndex === lineIndex,
         )
         if (!book || !previous) return
-        await updateNestedTags({
+        await commitTag({
           target: {
             targetType: 'chapter',
             targetId: chapterTagId(book.title, previous.title),

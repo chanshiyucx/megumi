@@ -410,7 +410,10 @@ function FavoriteParagraphRow({
   const [first] = block.paragraphs
   const count = block.paragraphs.length
   const missingCount = useParagraphsStore((state) =>
-    book ? block.paragraphs.filter(({ id }) => state.missing[id]).length : 0,
+    book
+      ? block.paragraphs.filter(({ id }) => Object.hasOwn(state.missing, id))
+          .length
+      : 0,
   )
   const text = block.paragraphs.map((paragraph) => paragraph.text).join('\n')
 

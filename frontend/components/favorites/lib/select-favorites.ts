@@ -230,7 +230,7 @@ export function selectFavoriteParagraphGroups(
     bucket(paragraph.bookTitle).starred.push(paragraph)
   }
   for (const paragraph of Object.values(removed)) {
-    if (!paragraphs[paragraph.id]) {
+    if (!Object.hasOwn(paragraphs, paragraph.id)) {
       bucket(paragraph.bookTitle).removed.push(paragraph)
     }
   }

@@ -7,6 +7,7 @@ import {
   type RefObject,
 } from 'react'
 import { useShortcuts } from '@/hooks/use-shortcuts'
+import { getOwn } from '@/lib/guards'
 import { createComicProgress } from '@/lib/progress'
 import { SHORTCUTS } from '@/lib/shortcuts'
 import { useLibraryStore } from '@/store/library'
@@ -65,8 +66,8 @@ export function useComicReadingSession({
   surface,
   onToggleToc,
 }: UseComicReadingSessionOptions) {
-  const comic = useLibraryStore((s) => s.comics[comicId])
-  const comicImages = useLibraryStore((s) => s.comicImages[comicId])
+  const comic = useLibraryStore((s) => getOwn(s.comics, comicId))
+  const comicImages = useLibraryStore((s) => comic && s.comicImages[comic.id])
   const images = comicImages?.images ?? EMPTY_ARRAY
   const comicImageStatus: ComicImageStatus = comicImages?.status ?? 'idle'
   const getComicImages = useLibraryStore((s) => s.getComicImages)
@@ -75,8 +76,10 @@ export function useComicReadingSession({
   const activeTab = useTabsStore((s) => s.activeTab)
 
   const updateComicProgress = useProgressStore((s) => s.updateComicProgress)
-  const progress = useProgressStore((s) => s.comics[comicId])
-  const remoteProgress = useProgressStore((s) => s.remote.comics[comicId])
+  const progress = useProgressStore((s) => comic && s.comics[comic.id])
+  const remoteProgress = useProgressStore(
+    (s) => comic && s.remote.comics[comic.id],
+  )
   const acceptRemote = useProgressStore((s) => s.acceptRemote)
   const dismissRemote = useProgressStore((s) => s.dismissRemote)
   const savedIndex = progress?.current ?? 0

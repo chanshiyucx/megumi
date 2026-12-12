@@ -1,4 +1,4 @@
-import { getOwn } from '@/lib/guards'
+import { getOwn, setOwn } from '@/lib/guards'
 import {
   patchRemoteTags,
   type RemoteTags,
@@ -86,10 +86,8 @@ export async function commitTagUpdate({
     const latest = getLatestTags()
     if (latest) {
       const bucket = tagBucket(latest, target)
-      const current = Object.hasOwn(bucket, target.targetId)
-        ? bucket[target.targetId]
-        : undefined
-      bucket[target.targetId] = { ...current, ...tags }
+      const current = getOwn(bucket, target.targetId)
+      setOwn(bucket, target.targetId, { ...current, ...tags })
     }
     // Re-apply still-latest fields so a concurrent detail/catalog refresh that
     // landed before PATCH resolved cannot leave stale tags on screen.

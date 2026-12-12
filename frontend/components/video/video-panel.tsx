@@ -2,6 +2,7 @@ import { StepForward } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ReaderHeader, TagToggleButtons } from '@/components/ui/reader-header'
 import { useShortcuts } from '@/hooks/use-shortcuts'
+import { getOwn } from '@/lib/guards'
 import { SHORTCUTS } from '@/lib/shortcuts'
 import { cn } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
@@ -24,7 +25,7 @@ export function VideoPanel({
   playRequest,
 }: VideoPanelProps) {
   const activeTab = useTabsStore((state) => state.activeTab)
-  const video = useLibraryStore((state) => state.videos[videoId])
+  const video = useLibraryStore((state) => getOwn(state.videos, videoId))
   const updateVideoTags = useLibraryStore((state) => state.updateVideoTags)
 
   const toggleTag = (field: 'starred' | 'deleted') => {

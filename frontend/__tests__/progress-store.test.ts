@@ -1,17 +1,21 @@
 import fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
+import { getOwn } from '@/lib/guards'
 import type { ProgressSnapshot } from '@/lib/remote-progress'
 import type { BookProgress } from '@/types/library'
 
 const remote = vi.hoisted(() => {
   process.env.NEXT_PUBLIC_MEGUMI_TAGS_API_URL = 'https://tags.test'
-  return { snapshot: { comics: {}, books: {} } as ProgressSnapshot }
+  return {
+    snapshot: { comics: {}, books: {} } as ProgressSnapshot,
+    push: vi.fn(() => Promise.resolve({ comics: {}, books: {} })),
+  }
 })
 
 vi.mock('@/lib/remote-progress', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/remote-progress')>()),
   fetchRemoteProgress: () => Promise.resolve(remote.snapshot),
-  pushRemoteProgress: () => Promise.resolve({ comics: {}, books: {} }),
+  pushRemoteProgress: remote.push,
 }))
 
 vi.useFakeTimers()
@@ -115,5 +119,108 @@ describe('progress sync: remote positions are applied, or offered while on scree
         expect(useProgressStore.getState().books.a.current).toBe(mine.current)
       }),
     )
+  })
+
+  it('dismissing an offer on first open only syncs after the reader moves', async () => {
+    await vi.runOnlyPendingTimersAsync()
+    remote.push.mockClear()
+    useProgressStore.setState({
+      comics: {},
+      books: {},
+      remote: { comics: {}, books: {} },
+    })
+    const theirs = {
+      current: 4,
+      total: 10,
+      percent: 44,
+      lastRead: Date.now() + 60_000,
+    }
+    const stop = watchProgress('comics', 'c1')
+    const store = useProgressStore.getState()
+    try {
+      remote.snapshot = { comics: { c1: theirs }, books: {} }
+      await store.refresh()
+      expect(useProgressStore.getState().remote.comics.c1).toEqual(theirs)
+
+      store.dismissRemote('comics', 'c1')
+      store.updateComicProgress('c1', {
+        current: 0,
+        total: 10,
+        percent: 0,
+        lastRead: Date.now(),
+      })
+      await store.refresh()
+      await vi.runOnlyPendingTimersAsync()
+      expect(useProgressStore.getState().remote.comics.c1).toBeUndefined()
+      expect(useProgressStore.getState().comics.c1).toBeUndefined()
+      expect(remote.push).not.toHaveBeenCalled()
+
+      const newer = { ...theirs, current: 5, lastRead: theirs.lastRead + 1 }
+      remote.snapshot = { comics: { c1: newer }, books: {} }
+      await store.refresh()
+      expect(useProgressStore.getState().remote.comics.c1).toEqual(newer)
+
+      store.updateComicProgress('c1', {
+        current: 1,
+        total: 10,
+        percent: 11,
+        lastRead: Date.now(),
+      })
+      await vi.runOnlyPendingTimersAsync()
+      expect(useProgressStore.getState().remote.comics.c1).toBeUndefined()
+      expect(remote.push).toHaveBeenCalledExactlyOnceWith(
+        {
+          comics: {
+            c1: {
+              current: 1,
+              total: 10,
+              percent: 11,
+              lastRead: newer.lastRead + 1,
+            },
+          },
+          books: {},
+        },
+        { keepalive: false },
+      )
+    } finally {
+      stop()
+    }
+  })
+
+  it('treats prototype keys (toString, constructor, __proto__) safely without leaking Object.prototype', async () => {
+    useProgressStore.setState({
+      comics: {},
+      books: {},
+      remote: { comics: {}, books: {} },
+    })
+    const stop = watchProgress('books', 'toString')
+    remote.snapshot = {
+      comics: {},
+      books: {
+        toString: { current: 3, total: 10, percent: 33, lastRead: 100 },
+      },
+    }
+    await useProgressStore.getState().refresh()
+    expect(useProgressStore.getState().remote.books.toString).toEqual({
+      current: 3,
+      total: 10,
+      percent: 33,
+      lastRead: 100,
+    })
+    useProgressStore.getState().acceptRemote('books', 'toString')
+    expect(getOwn(useProgressStore.getState().books, 'toString')?.current).toBe(
+      3,
+    )
+    // '__proto__' is rejected by updateBookProgress just like normalizeProgressSnapshot.
+    useProgressStore.getState().updateBookProgress('__proto__', {
+      current: 1,
+      total: 5,
+      percent: 25,
+      lastRead: 10,
+    })
+    expect(Object.hasOwn(useProgressStore.getState().books, '__proto__')).toBe(
+      false,
+    )
+    stop()
   })
 })

@@ -2,6 +2,7 @@ import { BookLibrary } from '@/components/book/book-library'
 import { ComicLibrary } from '@/components/comic/comic-library'
 import { FavoritesView } from '@/components/favorites/favorites-view'
 import { VideoLibrary } from '@/components/video/video-library'
+import { getOwn } from '@/lib/guards'
 import { cn } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
 import { useUIStore } from '@/store/ui'
@@ -11,7 +12,7 @@ export function LibraryArea() {
   const selectedLibraryId = useUIStore((s) => s.selectedLibraryId)
   const isSidebarCollapsed = useUIStore((s) => s.isSidebarCollapsed)
   const selectedLibrary = useLibraryStore((s) =>
-    selectedLibraryId ? s.libraries[selectedLibraryId] : null,
+    selectedLibraryId ? getOwn(s.libraries, selectedLibraryId) : null,
   )
 
   const isFavorites = selectedLibraryId === FAVORITES_LIBRARY_ID

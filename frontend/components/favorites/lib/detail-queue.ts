@@ -10,7 +10,8 @@ export interface DetailTask {
 export interface DetailQueue {
   enqueue: (tasks: readonly DetailTask[]) => void
   clearPendingAuto: (keys: ReadonlySet<string>) => void
-  hasPendingManual: (prefix: string) => boolean
+  hasManualWork: (key: string) => boolean
+  subscribe: (listener: () => void) => () => void
   getRunningCount: () => number
   getPendingCount: () => number
 }
@@ -25,7 +26,12 @@ export function createDetailQueue(maxConcurrency: number): DetailQueue {
     new Map(),
     new Map(),
   ]
-  const runningKeys = new Set<string>()
+  const running = new Map<string, DetailTask>()
+  const listeners = new Set<() => void>()
+
+  const notify = () => {
+    for (const listener of listeners) listener()
+  }
 
   const getPending = (key: string) => buckets[0].get(key) ?? buckets[1].get(key)
 
@@ -47,25 +53,28 @@ export function createDetailQueue(maxConcurrency: number): DetailQueue {
   }
 
   const pump = () => {
-    while (runningKeys.size < maxConcurrency) {
+    while (running.size < maxConcurrency) {
       const next = dequeue()
       if (!next) break
-      runningKeys.add(next.key)
-      const { key, run } = next
+      const { key, run, manual } = next
+      running.set(key, next)
       void Promise.resolve()
         .then(run)
         .catch(() => {})
         .finally(() => {
-          runningKeys.delete(key)
+          running.delete(key)
           pump()
+          if (manual) notify()
         })
     }
   }
 
   return {
     enqueue(tasks) {
+      let touchedManual = false
       for (const task of tasks) {
-        if (runningKeys.has(task.key)) continue
+        if (running.has(task.key)) continue
+        if (task.manual) touchedManual = true
         const existing = getPending(task.key)
         if (existing) {
           const nextPriority: DetailPriority =
@@ -90,6 +99,7 @@ export function createDetailQueue(maxConcurrency: number): DetailQueue {
         }
       }
       pump()
+      if (touchedManual) notify()
     },
 
     clearPendingAuto(keys) {
@@ -99,16 +109,18 @@ export function createDetailQueue(maxConcurrency: number): DetailQueue {
       }
     },
 
-    hasPendingManual(prefix) {
-      for (const bucket of buckets) {
-        for (const task of bucket.values()) {
-          if (task.manual && task.key.startsWith(prefix)) return true
-        }
-      }
-      return false
+    hasManualWork(key) {
+      return Boolean(running.get(key)?.manual || getPending(key)?.manual)
     },
 
-    getRunningCount: () => runningKeys.size,
+    subscribe(listener) {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+
+    getRunningCount: () => running.size,
     getPendingCount: () => buckets[0].size + buckets[1].size,
   }
 }

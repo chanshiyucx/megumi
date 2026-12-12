@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react'
 import { useShortcuts } from '@/hooks/use-shortcuts'
+import { getOwn } from '@/lib/guards'
 import { createBookProgress, findChapterAt } from '@/lib/progress'
 import { SHORTCUTS } from '@/lib/shortcuts'
 import { useLibraryStore } from '@/store/library'
@@ -51,12 +52,12 @@ export function useBookReadingSession({
   }>()
   const [retry, setRetry] = useState(0)
 
-  const book = useLibraryStore((s) => s.books[bookId])
+  const book = useLibraryStore((s) => getOwn(s.books, bookId))
   const updateBookTags = useLibraryStore((s) => s.updateBookTags)
   const updateBookChapterTags = useLibraryStore((s) => s.updateBookChapterTags)
   const getBookChapters = useLibraryStore((s) => s.getBookChapters)
   const bookRefreshToken = useLibraryStore(
-    (s) => s.bookRefreshTokens[bookId] ?? 0,
+    (s) => getOwn(s.bookRefreshTokens, bookId) ?? 0,
   )
   const activeTab = useTabsStore((s) => s.activeTab)
   const addTab = useTabsStore((s) => s.addTab)
@@ -77,7 +78,7 @@ export function useBookReadingSession({
   const percent = useProgressStore((s) =>
     Math.round(s.books[bookId]?.percent ?? 0),
   )
-  const remoteProgress = useProgressStore((s) => s.remote.books[bookId])
+  const remoteProgress = useProgressStore((s) => getOwn(s.remote.books, bookId))
   const acceptRemote = useProgressStore((s) => s.acceptRemote)
   const dismissRemote = useProgressStore((s) => s.dismissRemote)
   // On screen (front tab, or uncovered library): remote positions are

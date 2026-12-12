@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { setOwn } from '@/lib/guards'
 import type { ParagraphFavorite } from '@/lib/remote-paragraphs'
 import { useLibraryStore } from '@/store/library'
 import { useParagraphsStore } from '@/store/paragraphs'
@@ -26,6 +27,18 @@ const EMPTY_KEYS: string[] = []
 // so opening Favorites or switching categories cannot saturate bandwidth.
 const MAX_DETAIL_CONCURRENCY = 4
 const detailQueue = createDetailQueue(MAX_DETAIL_CONCURRENCY)
+
+/**
+ * Whether a manual retry for any of `ids` is still queued or running, so the
+ * spinner stays up instead of the failure banner until the batch drains.
+ */
+function useManualRetry(prefix: string, ids: readonly string[]) {
+  return useSyncExternalStore(
+    detailQueue.subscribe,
+    () => ids.some((id) => detailQueue.hasManualWork(`${prefix}:${id}`)),
+    () => false,
+  )
+}
 
 export interface FavoritesLoadState {
   loading: boolean
@@ -130,17 +143,17 @@ export function useFavorites(category: FavoriteCategory) {
     getComicImages,
   ])
 
+  const retryingImages = useManualRetry('image', favoriteImageComicIds)
+  const retryingChapters = useManualRetry('chapter', favoriteChapterBookIds)
+
   const buildLoadStatus = (
     prefix: string,
     ids: readonly string[],
     getStatus: (id: string) => ComicImageStatus | undefined,
     load: (id: string) => Promise<unknown>,
+    retrying: boolean,
   ): FavoritesLoadState => {
     const summary = summarizeLoadState(ids, getStatus)
-    // While a manual retry batch (> MAX_DETAIL_CONCURRENCY) still has queued
-    // items waiting in the pool, show the loading spinner instead of keeping
-    // the failure banner visible.
-    const retrying = detailQueue.hasPendingManual(`${prefix}:`)
     return {
       loading: summary.loading || retrying,
       failed: summary.failed && !retrying,
@@ -162,12 +175,14 @@ export function useFavorites(category: FavoriteCategory) {
     favoriteImageComicIds,
     (id) => comicImages[id]?.status,
     getComicImages,
+    retryingImages,
   )
   const chapterStatus = buildLoadStatus(
     'chapter',
     favoriteChapterBookIds,
     (id) => bookChapterStatus[id],
     getBookChapters,
+    retryingChapters,
   )
 
   const paragraphs = useParagraphsStore((state) => state.paragraphs)
@@ -277,7 +292,7 @@ export function useFavorites(category: FavoriteCategory) {
     setRetained((current) => {
       const next = { ...current.removed }
       for (const paragraph of block.paragraphs) {
-        if (block.starred) next[paragraph.id] = paragraph
+        if (block.starred) setOwn(next, paragraph.id, paragraph)
         else delete next[paragraph.id]
       }
       return { ...current, removed: next }

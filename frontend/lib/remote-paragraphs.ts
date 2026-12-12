@@ -3,7 +3,7 @@ import {
   isNonEmptyString,
   isNonNegativeInt,
   isPlainObject,
-  pickStrings,
+  setOwn,
 } from '@/lib/guards'
 import type { ParagraphAnchor } from '@/lib/paragraph-anchor'
 
@@ -43,10 +43,9 @@ function normalizeParagraph(value: unknown): ParagraphFavorite | null {
     createdAt: value.createdAt,
   }
   // Optional context: empty strings are dropped like missing ones.
-  for (const [key, text] of Object.entries(
-    pickStrings(value, OPTIONAL_CONTEXT_KEYS),
-  )) {
-    if (text) paragraph[key as (typeof OPTIONAL_CONTEXT_KEYS)[number]] = text
+  for (const key of OPTIONAL_CONTEXT_KEYS) {
+    const text = value[key]
+    if (isNonEmptyString(text)) paragraph[key] = text
   }
   return paragraph
 }
@@ -57,7 +56,7 @@ export function normalizeRemoteParagraphs(value: unknown) {
   if (isPlainObject(source)) {
     for (const entry of Object.values(source)) {
       const paragraph = normalizeParagraph(entry)
-      if (paragraph) paragraphs[paragraph.id] = paragraph
+      if (paragraph) setOwn(paragraphs, paragraph.id, paragraph)
     }
   }
   return paragraphs

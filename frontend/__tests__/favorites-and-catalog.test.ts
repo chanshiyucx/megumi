@@ -355,15 +355,18 @@ describe('library-queries, library-order & detail-queue properties', () => {
   })
 
   it('normalizeLibraryOrder, indexItems & resolveTabForCatalog are prototype-key safe', () => {
+    const libraryId = fc.oneof(ID_POOL, fc.constant('__proto__'))
     fc.assert(
       fc.property(
-        fc.uniqueArray(ID_POOL, { maxLength: 9 }),
-        fc.array(ID_POOL, { maxLength: 15 }),
+        fc.uniqueArray(libraryId, { maxLength: 10 }),
+        fc.array(libraryId, { maxLength: 15 }),
         (libIds, preferred) => {
-          const libraries: Record<string, Library> = {}
-          libIds.forEach((id, sortOrder) => {
-            libraries[id] = { id, name: id, type: 'comic', sortOrder }
-          })
+          const libraries = Object.fromEntries(
+            libIds.map((id, sortOrder) => [
+              id,
+              { id, name: id, type: 'comic', sortOrder } satisfies Library,
+            ]),
+          )
           const order = normalizeLibraryOrder(libraries, preferred)
           expect(order.toSorted()).toEqual(libIds.toSorted())
           expect(normalizeLibraryOrder(libraries, order)).toEqual(order)
@@ -386,6 +389,9 @@ describe('library-queries, library-order & detail-queue properties', () => {
           expect(Object.keys(indexed.byId).toSorted()).toEqual(
             libIds.toSorted(),
           )
+          expect(Object.keys(indexed.groups).toSorted()).toEqual(
+            libIds.toSorted(),
+          )
         },
       ),
     )
@@ -395,6 +401,10 @@ describe('library-queries, library-order & detail-queue properties', () => {
 
   it('detail-queue enforces concurrency, priority promotion, dedup & manual protection', async () => {
     const queue = createDetailQueue(2)
+    const manualWork: boolean[] = []
+    const unsubscribe = queue.subscribe(() => {
+      manualWork.push(queue.hasManualWork('manual1'))
+    })
     let running = 0
     let maxRunning = 0
     const started: string[] = []
@@ -441,7 +451,8 @@ describe('library-queries, library-order & detail-queue properties', () => {
 
     expect(maxRunning).toBe(2)
     expect(started).toEqual(['r1', 'r2'])
-    expect(queue.hasPendingManual('manual')).toBe(true)
+    expect(queue.hasManualWork('manual1')).toBe(true)
+    expect(queue.hasManualWork('promo')).toBe(false)
 
     queue.clearPendingAuto(new Set(['low1', 'manual1']))
 
@@ -450,11 +461,14 @@ describe('library-queries, library-order & detail-queue properties', () => {
     resolvers.get('r2')!()
     await flushMicrotasks()
     expect(started).toEqual(['r1', 'r2', 'promo', 'manual1'])
-    expect(queue.hasPendingManual('manual')).toBe(false)
+    expect(queue.hasManualWork('manual1')).toBe(true)
 
     resolvers.get('promo')!()
     resolvers.get('manual1')!()
     await flushMicrotasks()
+    unsubscribe()
+    expect(queue.hasManualWork('manual1')).toBe(false)
+    expect(manualWork).toEqual([true, false])
     expect(queue.getRunningCount()).toBe(0)
     expect(queue.getPendingCount()).toBe(0)
   })

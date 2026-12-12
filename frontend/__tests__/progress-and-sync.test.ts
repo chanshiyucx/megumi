@@ -296,6 +296,14 @@ describe('normalizers, sanitizers & tag rollback safety', () => {
     expect(item.starred).toBe(false)
     expect(serverTags.images['C/a.jpg']?.starred).toBe(false)
   })
+
+  it('normalizeTags preserves a title named "__proto__" as an own key', () => {
+    const raw: unknown = JSON.parse('{"comics":{"__proto__":{"starred":true}}}')
+    const normalized = normalizeTags(raw)
+    expect(Object.getPrototypeOf(normalized.comics)).toBe(Object.prototype)
+    expect(Object.hasOwn(normalized.comics, '__proto__')).toBe(true)
+    expect(normalized.comics['__proto__']).toEqual({ starred: true })
+  })
 })
 
 describe('createWriteQueue properties', () => {

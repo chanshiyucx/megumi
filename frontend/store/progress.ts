@@ -6,6 +6,7 @@ import {
 } from 'zustand/middleware'
 import { immer } from 'zustand/middleware/immer'
 import { isApiConfigured } from '@/lib/api'
+import { getOwn, setOwn } from '@/lib/guards'
 import {
   emptyProgressSnapshot,
   fetchRemoteProgress,
@@ -41,6 +42,8 @@ const dirty: Record<ProgressCollection, Set<string>> = {
   books: new Set(),
 }
 const viewing = new Map<string, number>()
+// A first-open dismissal is local for this session and creates no progress entry.
+const dismissedWithoutLocal = new Map<string, number>()
 let pushTimer: ReturnType<typeof setTimeout> | null = null
 let refreshLoad: Promise<void> | null = null
 
@@ -64,18 +67,25 @@ export function watchProgress(collection: ProgressCollection, id: string) {
 
 function settleOffered(collection: ProgressCollection, id: string) {
   const state = useProgressStore.getState()
-  const offered = state.remote[collection][id]
+  const offered = getOwn(state.remote[collection], id)
   if (!offered) return
-  const local = state[collection][id]
+  const local = getOwn(state[collection], id)
   const apply = !local || offered.lastRead > local.lastRead
+  if (apply) dismissedWithoutLocal.delete(progressKey(collection, id))
   useProgressStore.setState((draft) => {
     delete draft.remote[collection][id]
     if (apply) draft[collection][id] = offered
   })
 }
 
-function createDeferredStorage(): PersistStorage<ProgressSnapshot> | undefined {
-  if (typeof window === 'undefined') return undefined
+const NOOP_STORAGE: PersistStorage<ProgressSnapshot> = {
+  getItem: () => null,
+  setItem: () => {},
+  removeItem: () => {},
+}
+
+function createDeferredStorage(): PersistStorage<ProgressSnapshot> {
+  if (typeof window === 'undefined') return NOOP_STORAGE
 
   const pending = new Map<string, StorageValue<ProgressSnapshot>>()
   const lastWritten = new Map<
@@ -215,12 +225,7 @@ export function chunkSnapshot(
         count = 0
         bytes = baseBytes
       }
-      Object.defineProperty(chunk[collection], id, {
-        value: entry,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-      })
+      setOwn(chunk[collection], id, entry)
       count += 1
       bytes += entryBytes
     }
@@ -248,16 +253,17 @@ function mergeRemote(snapshot: ProgressSnapshot) {
   const offered: [ProgressCollection, string, BookProgress][] = []
   for (const collection of PROGRESS_COLLECTIONS) {
     for (const [id, entry] of Object.entries(snapshot[collection])) {
-      const local = state[collection][id]
+      const local = getOwn(state[collection], id)
       if (local && local.lastRead >= entry.lastRead) continue
-      const pending = state.remote[collection][id]
+      const pending = getOwn(state.remote[collection], id)
       if (pending && pending.lastRead >= entry.lastRead) continue
-      if (
-        local?.current !== entry.current &&
-        viewing.has(progressKey(collection, id))
-      ) {
+      const key = progressKey(collection, id)
+      const dismissed = dismissedWithoutLocal.get(key)
+      if (dismissed !== undefined && dismissed >= entry.lastRead) continue
+      if (local?.current !== entry.current && viewing.has(key)) {
         offered.push([collection, id, entry])
       } else {
+        dismissedWithoutLocal.delete(key)
         applied.push([collection, id, entry])
       }
     }
@@ -286,8 +292,8 @@ async function pushProgress({
   const patch = emptyProgressSnapshot()
   for (const collection of PROGRESS_COLLECTIONS) {
     for (const id of dirty[collection]) {
-      const entry = state[collection][id]
-      if (entry) patch[collection][id] = entry
+      const entry = getOwn(state[collection], id)
+      if (entry) setOwn(patch[collection], id, entry)
     }
     dirty[collection].clear()
   }
@@ -343,28 +349,35 @@ export function initializeProgressSync() {
 export const useProgressStore = create<ProgressState>()(
   persist(
     immer((set, get) => {
-      const updateProgress = <C extends ProgressCollection>(
-        collection: C,
+      const updateProgress = (
+        collection: ProgressCollection,
         id: string,
-        progress: ProgressSnapshot[C][string],
+        progress: BookProgress,
       ) => {
+        if (!id || id === '__proto__') return
         const state = get()
-        const previous = state[collection][id]
+        const previous = getOwn(state[collection], id)
         if (samePosition(previous, progress)) return
-        const offered = state.remote[collection][id]
+        const key = progressKey(collection, id)
+        const dismissed = dismissedWithoutLocal.get(key)
+        // Mounting the reader can report page zero without any navigation.
+        if (!previous && dismissed !== undefined && progress.current === 0)
+          return
+        const offered = getOwn(state.remote[collection], id)
         // Only override a pending remote offer when the user actively moves
-        // from an existing local position — never on initial open at line 0,
-        // which would wipe another device's progress before the user sees it.
-        const userNavigated =
-          previous !== undefined && previous.current !== progress.current
+        // from a saved position or from page zero after a first-open dismissal.
+        const userNavigated = previous
+          ? previous.current !== progress.current
+          : dismissed !== undefined
         const next = withNextLastRead(
           previous,
           progress,
-          userNavigated ? (offered?.lastRead ?? 0) : 0,
+          userNavigated ? Math.max(dismissed ?? 0, offered?.lastRead ?? 0) : 0,
         )
+        dismissedWithoutLocal.delete(key)
         set((draft) => {
           draft[collection][id] = next
-          if (userNavigated) delete draft.remote[collection][id]
+          if (userNavigated && offered) delete draft.remote[collection][id]
         })
         markDirty(collection, id)
       }
@@ -389,7 +402,7 @@ export const useProgressStore = create<ProgressState>()(
               const state = get()
               for (const collection of PROGRESS_COLLECTIONS) {
                 for (const [id, entry] of Object.entries(state[collection])) {
-                  const stored = snapshot[collection][id]
+                  const stored = getOwn(snapshot[collection], id)
                   if (!stored || stored.lastRead < entry.lastRead) {
                     markDirty(collection, id)
                   }
@@ -405,27 +418,38 @@ export const useProgressStore = create<ProgressState>()(
         },
 
         acceptRemote: (collection, id) => {
-          const accepted = get().remote[collection][id]
+          const accepted = getOwn(get().remote[collection], id)
           if (!accepted) return
+          dismissedWithoutLocal.delete(progressKey(collection, id))
           // Its lastRead becomes the floor for following writes.
-          set((state) => {
-            delete state.remote[collection][id]
-            state[collection][id] = accepted
+          set((draft) => {
+            delete draft.remote[collection][id]
+            draft[collection][id] = accepted
           })
         },
 
         dismissRemote: (collection, id) => {
-          const dismissed = get().remote[collection][id]
+          const state = get()
+          const dismissed = getOwn(state.remote[collection], id)
           if (!dismissed) return
-          set((state) => {
-            delete state.remote[collection][id]
-            const local = state[collection][id]
-            // Stay newer than the dismissed position despite clock skew.
+          const local = getOwn(state[collection], id)
+          if (!local) {
+            dismissedWithoutLocal.set(
+              progressKey(collection, id),
+              dismissed.lastRead,
+            )
+          }
+          set((draft) => {
+            delete draft.remote[collection][id]
+            // Keep the existing local position newer despite clock skew.
             if (local) {
-              local.lastRead = Math.max(Date.now(), dismissed.lastRead + 1)
+              draft[collection][id].lastRead = Math.max(
+                Date.now(),
+                dismissed.lastRead + 1,
+              )
             }
           })
-          if (get()[collection][id]) markDirty(collection, id)
+          if (local) markDirty(collection, id)
         },
       }
     }),

@@ -1,5 +1,5 @@
 import { apiReadOptional, apiWrite, createWriteQueue } from '@/lib/api'
-import { isPlainObject } from '@/lib/guards'
+import { isPlainObject, setOwn } from '@/lib/guards'
 import type { FileTags } from '@/types/library'
 
 export type TagTargetType = 'comic' | 'book' | 'video' | 'image' | 'chapter'
@@ -38,7 +38,7 @@ function normalizeTagBucket(value: unknown): Record<string, FileTags> {
     if (typeof raw.starred === 'boolean') tags.starred = raw.starred
     if (typeof raw.deleted === 'boolean') tags.deleted = raw.deleted
     if (tags.starred !== undefined || tags.deleted !== undefined) {
-      bucket[id] = tags
+      setOwn(bucket, id, tags)
     }
   }
   return bucket

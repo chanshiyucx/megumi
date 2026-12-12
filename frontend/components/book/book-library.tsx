@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { usePanelNav } from '@/hooks/use-panel-nav'
-import { pickById } from '@/lib/guards'
+import { getOwn, pickById } from '@/lib/guards'
 import { selectOrderedByTag } from '@/lib/library-queries'
 import { cn, LIST_COLUMN_CLASS } from '@/lib/style'
 import { useLibraryStore } from '@/store/library'
@@ -92,9 +92,11 @@ export function BookLibrary({ selectedLibrary }: BookLibraryProps) {
     (s) => s.navStatus[selectedLibrary.id]?.bookId ?? '',
   )
 
-  const authorIds = useLibraryStore((s) => s.libraryAuthors[selectedLibrary.id])
+  const authorIds = useLibraryStore((s) =>
+    getOwn(s.libraryAuthors, selectedLibrary.id),
+  )
   const authorsById = useLibraryStore((s) => s.authors)
-  const bookIds = useLibraryStore((s) => s.authorBooks[authorId])
+  const bookIds = useLibraryStore((s) => getOwn(s.authorBooks, authorId))
   const booksById = useLibraryStore((s) => s.books)
 
   const authors = useMemo(
